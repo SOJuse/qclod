@@ -5,6 +5,9 @@ import { join } from 'node:path'
 import { PathResolver } from '@main/files/pathResolver'
 import { pinPlatform } from './platform'
 
+// The home folder comes from the real os.homedir(), so the ~ case runs on a real Windows only.
+const onRealWindows = process.platform === 'win32'
+
 vi.mock('node:os', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:os')>()),
   homedir: () => '/Users/me'
@@ -84,7 +87,7 @@ describe('PathResolver', () => {
     expect(resolver.knows('C:\\proj\\src\\нет.ts', 't1')).toBe(false)
   })
 
-  test('~\ и ~/ — домашняя папка; #L10 — строка (1.0.3)', async () => {
+  test.runIf(onRealWindows)('~\ и ~/ — домашняя папка; #L10 — строка (1.0.3)', async () => {
     const home = (await import('node:path')).win32.resolve('/Users/me')
     const stat = fakeStat([`${home}\\notes.md`, 'C:\\proj\\src\\a.ts'])
     const resolver = new PathResolver({ stat })

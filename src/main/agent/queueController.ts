@@ -68,6 +68,8 @@ export interface QueueHost {
   ): void
   /** A message to a subagent was taken off the strip unread: it never went. */
   relayCancelled(relay: RelayMeta): void
+  /** It went to the CLI under this uuid: the CLI's replay of it is no message from the phone (1.0.3). */
+  noteSent?(uuid: string): void
   /** Before init: kept for a resend (`sentBeforeInit`) — unless `auto`, which is never resent. */
   remember(sent: UserInput, opts?: { auto?: boolean }): void
   emitQueue(view: QueuedMessage[]): void
@@ -198,6 +200,7 @@ export class QueueController {
   /** What is on screen goes to the agent; before init it is also kept for a resend. */
   private transmit(driver: AgentDriver, sent: UserInput, uuid: string, auto: boolean, priority?: SendPriority): void {
     this.host.remember(sent, marks(auto))
+    this.host.noteSent?.(uuid)
     driver.send(sent, priority ? { uuid, priority } : { uuid })
   }
 
@@ -215,6 +218,7 @@ export class QueueController {
       ...(relay ? { relay } : {})
     })
     this.emitQueue()
+    this.host.noteSent?.(uuid)
     // Without a priority the CLI takes it as 'next': read at the next step boundary.
     driver.send({ ...input, text: composed }, priority ? { uuid, priority } : { uuid })
   }

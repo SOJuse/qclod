@@ -13,6 +13,7 @@ import { NO_STEPS, SubagentCard } from './SubagentCard'
 import { ToolCard } from './ToolCard'
 import { Markdown } from '../markdown/Markdown'
 import { AgentMessage } from './agents/AgentMessage'
+import { CopyButton } from './CopyButton'
 import { ERROR_ICON } from '../ui/icons'
 import { PIECE, mostlyCyrillic, textPieces } from '../ui/longText'
 
@@ -291,6 +292,14 @@ export function RibbonRow({
         return (
           <div className={`row-agent${item.streaming ? ' is-streaming' : ''}`}>
             <Markdown text={item.text} tabId={tabId} streaming={item.streaming} />
+            {!item.streaming && item.text.trim() !== '' && (
+              <CopyButton
+                text={item.text}
+                label="Скопировать ответ"
+                className="row-agent-copy"
+                testId="copy-answer"
+              />
+            )}
           </div>
         )
 

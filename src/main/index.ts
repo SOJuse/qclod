@@ -609,7 +609,7 @@ if (gotLock) void app.whenReady().then(async () => {
     })
   }
 
-  // 1.0.1: vpn — Hysteria2 for Claude Code's process and the listed sites (system PAC); Qclod itself goes direct.
+  // 1.0.1: vpn (1.0.3: sing-box) — for Claude Code's process, Telegram and, in «Claude + сайты», the listed sites (system PAC); Qclod itself goes the computer's way.
   const vpn = createVpnService({
     dir: userData,
     box: electronSecretBox(),

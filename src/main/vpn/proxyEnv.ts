@@ -23,7 +23,7 @@ export function withProxyEnv(
   if (!proxy) return undefined
   const out: Record<string, string | undefined> = {}
   // Windows env names are case-insensitive: a user's own Https_Proxy must not survive next to ours.
-  for (const [k, v] of Object.entries(base)) if (!/^(https?|all|no)_proxy$/i.test(k)) out[k] = v
+  for (const [k, v] of Object.entries(base)) if (!/^(https?|all|no|ftp|socks)_proxy$/i.test(k)) out[k] = v
   return { ...out, ...proxy }
 }
 

@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { CHANNELS } from '../shared/channels'
 import type { VoiceErrorCode, VoiceEvent, VoiceModelId, VoiceModelsSnapshot } from '../shared/voice'
-import type { VpnView } from '../shared/vpn'
+import type { VpnCheck, VpnMode, VpnView } from '../shared/vpn'
 import type {
   EnvironmentReport,
   LoginProgress,
@@ -376,10 +376,16 @@ const api = {
     get: (): Promise<VpnView> => ipcRenderer.invoke(CHANNELS.vpnGet),
     /** '' forgets the stored link. Rejects with a short reason for a bad one. */
     setLink: (link: string): Promise<VpnView> => ipcRenderer.invoke(CHANNELS.vpnSetLink, link),
-    setOptions: (o: { autoConnect?: boolean; sites?: string | 'defaults' }): Promise<VpnView> =>
+    /** 1.0.3: the link straight from the clipboard, read in main. */
+    pasteLink: (): Promise<VpnView> => ipcRenderer.invoke(CHANNELS.vpnPasteLink),
+    setOptions: (o: { autoConnect?: boolean; sites?: string | string[] | 'defaults'; mode?: VpnMode }): Promise<VpnView> =>
       ipcRenderer.invoke(CHANNELS.vpnSetOptions, o),
     connect: (): Promise<VpnView> => ipcRenderer.invoke(CHANNELS.vpnConnect),
     disconnect: (): Promise<VpnView> => ipcRenderer.invoke(CHANNELS.vpnDisconnect),
+    /** 1.0.3: «Проверить» — through the tunnel and without it. */
+    check: (): Promise<VpnCheck> => ipcRenderer.invoke(CHANNELS.vpnCheck),
+    /** 1.0.3: the connection journal (last 200 lines, no secrets). */
+    journal: (): Promise<string[]> => ipcRenderer.invoke(CHANNELS.vpnJournal),
     /** Opens tg://socks for the fixed port (main knows it). Resolves with the link. */
     openTelegram: (): Promise<string> => ipcRenderer.invoke(CHANNELS.vpnTelegram),
     onChanged: (cb: (v: VpnView) => void) => on(CHANNELS.vpnChanged, cb)

@@ -640,12 +640,14 @@ export function sanitizeVpnLink(value: unknown): string | null {
   return isString(value) && value.length <= 4096 ? value : null
 }
 
-/** «Подключаться при запуске» and «Сайты через VPN»; anything else is dropped. */
-export function sanitizeVpnOptions(value: unknown): { autoConnect?: boolean; sites?: string[] | 'defaults' } {
+/** «Подключаться при запуске», «Сайты через VPN» and the mode; anything else is dropped. */
+export function sanitizeVpnOptions(value: unknown): { autoConnect?: boolean; sites?: string[] | 'defaults'; mode?: 'claude' | 'sites' } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const o = value as Record<string, unknown>
-  const out: { autoConnect?: boolean; sites?: string[] | 'defaults' } = {}
+  const out: { autoConnect?: boolean; sites?: string[] | 'defaults'; mode?: 'claude' | 'sites' } = {}
   if (typeof o['autoConnect'] === 'boolean') out.autoConnect = o['autoConnect']
+  // 1.0.3: «Только Claude» / «Claude + сайты»
+  if (o['mode'] === 'claude' || o['mode'] === 'sites') out.mode = o['mode']
   if (o['sites'] === 'defaults') out.sites = 'defaults'
   else if (isString(o['sites']) && o['sites'].length <= 50_000) out.sites = parseSites(o['sites'])
   else if (Array.isArray(o['sites']) && o['sites'].length <= 1000 && o['sites'].every(isString)) out.sites = parseSites(o['sites'])

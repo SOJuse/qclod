@@ -15,10 +15,14 @@
   padding-bottom: calc(var(--dock-h, 0px) + var(--space-4));
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
+  /* The ribbon keeps the row being read in place itself (Ribbon.tsx): the browser's guess would fight it. */
+  overflow-anchor: none;
 }
 
-/* D10: the conversation's column, the width of the floating input under it. */
+/* D10: the conversation's column, the width of the floating input under it.
+   flow-root: the margins of what is inside count in the row's measured height. */
 .ribbon-row {
+  display: flow-root;
   max-width: var(--content-max-w);
   margin: 0 auto;
   font-size: var(--text-lg);
@@ -412,4 +416,39 @@
   padding-left: var(--space-3);
   border-left: 1px solid var(--border);
   color: var(--text);
+}
+
+/* 1.0.3: scrolled up while it pours in — the way back down, and how much came meanwhile. */
+.ribbon-jump {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--dock-h, 0px) + var(--space-2));
+  z-index: 3;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-menu);
+  color: var(--text);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.ribbon-jump:hover {
+  background: var(--hover-fill);
+}
+
+.ribbon-jump-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }

@@ -110,9 +110,11 @@ export function sdkQueryOptions(
     // The relay's environment with the login shell's PATH (stage 6); locally
     // absent, and the SDK passes on the app's own.
     ...(options.env ? { env: options.env } : {}),
-    ...(options.extraArgs && Object.keys(options.extraArgs).length > 0
-      ? { extraArgs: options.extraArgs }
-      : {}),
+    // The CLI hands back every user message it takes, as `isReplay` (1.0.3):
+    // without it a message typed on the phone through Remote Control never
+    // reaches the stream, and the ribbon cannot show it. Qclod's own come back
+    // under the uuid they went with, and the ribbon drops those.
+    extraArgs: { 'replay-user-messages': null, ...(options.extraArgs ?? {}) },
     // Project settings load with no trust gate — the user's explicit choice,
     // recorded in spec §5 with its consequence.
     settingSources: ['user', 'project', 'local'],

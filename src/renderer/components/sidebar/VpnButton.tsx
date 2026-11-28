@@ -1,13 +1,16 @@
 // 1.0.1: vpn — the row at the foot of the sidebar: shield, «VPN», a dot of its state, the delay.
+// 1.0.3: the mode in one click, the next try of a reconnect, the sites' state.
 import { Shield } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useVpn, vpnActions, vpnTone, VPN_STATUS_TEXT } from '../../vpn/useVpn'
+import { retryText, useSecondsUntil, useVpn, vpnActions, vpnTone, VPN_STATUS_TEXT } from '../../vpn/useVpn'
+import { sitesLine, VpnModeSwitch } from '../../vpn/VpnModeSwitch'
 
 export function VpnButton({ onOpenSettings }: { onOpenSettings: () => void }): JSX.Element | null {
   const vpn = useVpn()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const left = useSecondsUntil(vpn?.retry?.at)
 
   useEffect(() => {
     if (!open) return
@@ -33,6 +36,8 @@ export function VpnButton({ onOpenSettings }: { onOpenSettings: () => void }): J
     void (on ? vpnActions.disconnect() : vpnActions.connect()).finally(() => setBusy(false))
     setOpen(false)
   }
+  const retry = vpn.enabled ? retryText(vpn.retry, left) : null
+  const sites = vpn.enabled ? sitesLine(vpn) : null
 
   return (
     <div className="vpn-row" ref={ref}>
@@ -47,11 +52,27 @@ export function VpnButton({ onOpenSettings }: { onOpenSettings: () => void }): J
             {vpn.configured ? vpn.name || vpn.host : 'Ссылка не задана'}
           </div>
           {vpn.lastError && vpn.status !== 'connected' && <div className="vpn-pop-error">{vpn.lastError}</div>}
+          {retry && (
+            <div className="vpn-pop-hint" data-testid="vpn-menu-retry">
+              {retry}
+            </div>
+          )}
           {vpn.configured && (
             <button type="button" role="menuitem" className="vpn-pop-item" data-testid="vpn-toggle" disabled={busy} onClick={toggle}>
               {on ? 'Отключить' : 'Подключить'}
             </button>
           )}
+          {vpn.configured && (
+            <div className="vpn-pop-mode">
+              <VpnModeSwitch vpn={vpn} prefix="vpn-menu" />
+            </div>
+          )}
+          {sites && (
+            <div className={sites.tone === 'warn' ? 'vpn-pop-warn' : 'vpn-pop-hint'} data-testid="vpn-menu-sites">
+              {sites.text}
+            </div>
+          )}
+          <div className="vpn-pop-sep" role="separator" />
           <button
             type="button"
             role="menuitem"
@@ -85,7 +106,8 @@ export function VpnButton({ onOpenSettings }: { onOpenSettings: () => void }): J
         className={`vpn-button${open ? ' is-open' : ''}`}
         data-testid="vpn-button"
         data-status={vpn.status}
-        title={`VPN: ${VPN_STATUS_TEXT[vpn.status].toLowerCase()}`}
+        data-mode={vpn.mode}
+        title={`VPN: ${VPN_STATUS_TEXT[vpn.status].toLowerCase()}${vpn.enabled ? ` · ${vpn.mode === 'sites' ? 'Claude + сайты' : 'только Claude'}` : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -98,7 +120,12 @@ export function VpnButton({ onOpenSettings }: { onOpenSettings: () => void }): J
             {vpn.latencyMs} мс
           </span>
         )}
-        {vpn.status === 'reconnecting' && <span className="vpn-ms">переподключается</span>}
+        {vpn.status === 'reconnecting' && (
+          <span className="vpn-ms" data-testid="vpn-reconnecting">
+            {left ? `переподключение · ${left} с` : 'переподключается'}
+          </span>
+        )}
+        {vpn.status === 'connecting' && <span className="vpn-ms">подключается</span>}
       </button>
     </div>
   )

@@ -42,12 +42,21 @@ extraResources:
     to: tray
     filter:
       - '*.png'
-  # 1.0.1: vpn — the Hysteria2 client (scripts/fetch-hysteria.mjs checks its SHA-256).
-  - from: build/vendor/hysteria
-    to: hysteria
+  # 1.0.3: vpn — sing-box, a separate program (GPL-3.0; scripts/fetch-singbox.mjs checks
+  # its SHA-256), and its licence with the source notice in resources/licenses/.
+  - from: build/vendor/sing-box
+    to: sing-box
     filter:
-      - 'hysteria*'
-      - '!*.part'
+      - 'sing-box'
+      - 'sing-box.exe'
+  - from: build/vendor/sing-box/licenses
+    to: licenses
+    filter:
+      - 'sing-box-*.txt'
+  - from: build/licenses
+    to: licenses
+    filter:
+      - 'GPL-3.0.txt'
 
 win:
   target:

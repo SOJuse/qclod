@@ -2,8 +2,36 @@
 
 export type VpnStatus = 'off' | 'connecting' | 'connected' | 'reconnecting' | 'error'
 
+/** 1.0.3: «Только Claude» — the tunnel for Claude Code (and Telegram) alone; «Claude + сайты» — plus the system PAC. */
+export type VpnMode = 'claude' | 'sites'
+
+/**
+ * The listed sites in «Claude + сайты»: on — our PAC is set; blocked — another
+ * program's PAC is in force and is left alone; unsupported — no system PAC here;
+ * off — the mode is «Только Claude» or the VPN is off.
+ */
+export type VpnSitesState = 'off' | 'on' | 'blocked' | 'unsupported'
+
+/** «Проверить»: through the tunnel — the delay to api.anthropic.com and the exit address; and the address without it. */
+export interface VpnCheck {
+  at: number
+  anthropicMs: number | null
+  tunnelIp: string | null
+  /** The address Qclod itself goes out from (directly or through another VPN). */
+  directIp: string | null
+  error: string | null
+}
+
 export interface VpnView {
   status: VpnStatus
+  mode: VpnMode
+  sitesState: VpnSitesState
+  /** Why the sites are not on, or what they chain to (another VPN's proxy), in words. */
+  sitesNote: string | null
+  /** Reconnecting: the try number and when the next one goes (ms since epoch). */
+  retry: { attempt: number; at: number } | null
+  /** The last «Проверить». */
+  check: VpnCheck | null
   /** A link is stored (sealed). */
   configured: boolean
   /** Host of the stored link, no password. */

@@ -342,6 +342,7 @@ export class AgentSession {
       endTurn: () => this.endTurn(),
       currentTurn: () => this.turn,
       showUser: (input, composed, echoOf, opts) => this.showUser(input, composed, echoOf, opts),
+      noteSent: (uuid) => this.builder.noteSent(uuid),
       remember: (sent, opts) => this.remember(sent, opts),
       emitQueue: (view) => this.emitPanel(this.collector.setQueue(view)),
       notice: (text, tone) => this.emit(this.builder.notice(text, tone)),

@@ -26,8 +26,15 @@ const TOKEN = /[^\s()[\]{}<>,;"'«»`]+/g
 /** A bare file name with an extension: `README.md`, `план.md`. */
 const NAME_WITH_EXT = /^[\p{L}\p{N}_.-]+\.[A-Za-z][A-Za-z0-9]{0,7}$/u
 const TRAILING = /[.,:;!?)]+$/
-const LINE_SUFFIX = /:(\d+)(?::(\d+))?$/
+/** `:3`, `:3:7`, and the `#L3` / `#L3C7` / `#L3-L9` of a link to a file on GitHub or in an editor. */
+const LINE_SUFFIX = /(?::(\d+)(?::(\d+))?|#L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?)$/
 const INLINE_CODE = /`([^`\n]+)`/g
+/** A path in quotes, spaces and all: "C:\Мои проекты\план.md", «./мои заметки/план.md». */
+const QUOTED = /"([^"\n]+)"|«([^»\n]+)»|'([^'\n]+)'/g
+/** In single quotes only what plainly starts as a path: an apostrophe is not a quote. */
+const PATH_START = /^(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]|\/)/
+/** A markdown link to a local file: [план](docs/план.md), [x](<мои заметки/a.md>). */
+const MD_LINK = /\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/g
 const DRIVE_START = /^[A-Za-z]:[\\/]/
 /** A drive letter glued to these is part of something else: `abC:\`, `\\?\C:\`, `file:///C:/`. */
 const GLUED_BEFORE = /[\p{L}\p{N}_\\/?.:$-]/u
@@ -41,9 +48,10 @@ export function splitLineSuffix(text: string): { path: string; line?: number; co
   if (!m || m.index === 0) return { path: text }
   const out: { path: string; line?: number; column?: number } = {
     path: text.slice(0, m.index),
-    line: Number(m[1])
+    line: Number(m[1] ?? m[3])
   }
-  if (m[2] !== undefined) out.column = Number(m[2])
+  const column = m[2] ?? m[4]
+  if (column !== undefined) out.column = Number(column)
   return out
 }
 
@@ -91,7 +99,8 @@ function relativeLooksLikePath(path: string): boolean {
  * folder first, a file name last, no options or shell syntax); otherwise
  * `node scripts/run.mjs` would hide the path inside it.
  */
-function inlineCandidate(inner: string, start: number): PathCandidate | null {
+/** `whole`: quoted or in a link's <…>, so a space cannot be the end of a command's word: no folder needed first. */
+function inlineCandidate(inner: string, start: number, whole = false): PathCandidate | null {
   if (inner !== inner.trim()) return null
   const c = shape(inner, start)
   if (!c || rejected(c)) return null
@@ -100,7 +109,7 @@ function inlineCandidate(inner: string, start: number): PathCandidate | null {
   }
   if (!/\s/.test(c.path)) return relativeLooksLikePath(c.path) ? c : null
   const words = c.path.split(/\s+/)
-  if (!hasSeparator(words[0]!) || words.some((w) => w.startsWith('-'))) return null
+  if ((!whole && !hasSeparator(words[0]!)) || words.some((w) => w.startsWith('-'))) return null
   if (SHELLISH.test(c.path) || !relativeLooksLikePath(c.path)) return null
   const last = c.path.split(/[\\/]/).pop()!
   return NAME_WITH_EXT.test(last) ? c : null
@@ -122,6 +131,26 @@ export function findPathCandidates(text: string): PathCandidate[] {
     const c = inlineCandidate(inner, start)
     if (c) found.push(c)
     else if (/^\s*(\\\\|\/\/)/.test(inner)) masked.push({ start, end: start + inner.length })
+  }
+
+  // A markdown link's address, then a quoted path: taken whole, like inline code.
+  for (const m of text.matchAll(MD_LINK)) {
+    const raw = m[1]!
+    const bracketed = raw.startsWith('<')
+    const inner = bracketed ? raw.slice(1, -1) : raw
+    const start = m.index + m[0].lastIndexOf(raw) + (bracketed ? 1 : 0)
+    if (overlaps(start, start + inner.length)) continue
+    const c = inlineCandidate(inner, start, bracketed)
+    if (c) found.push(c)
+  }
+  for (const m of text.matchAll(QUOTED)) {
+    const at = m[1] !== undefined ? 1 : m[2] !== undefined ? 2 : 3
+    const inner = m[at]!
+    if (at === 3 && !PATH_START.test(inner)) continue
+    const start = m.index + 1
+    if (overlaps(start, start + inner.length)) continue
+    const c = inlineCandidate(inner, start, at !== 3)
+    if (c) found.push(c)
   }
 
   for (const m of text.matchAll(ABSOLUTE)) {

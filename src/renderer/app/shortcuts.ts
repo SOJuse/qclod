@@ -15,6 +15,7 @@ export type AppActionId =
   | 'toggleSidebar'
   | 'toggleSplit'
   | 'restart'
+  | 'newSession'
   | 'compact'
   | 'cycleMode'
   | 'zoomIn'
@@ -50,6 +51,7 @@ export const APP_ACTIONS: AppActionInfo[] = [
   { id: 'toggleSidebar', label: 'Показать или скрыть боковую панель', keys: 'Mod+B' },
   { id: 'toggleSplit', label: 'Сплит: открыть рядом или закрыть', keys: 'Mod+Shift+Enter' },
   { id: 'restart', label: 'Перезапустить сессию' },
+  { id: 'newSession', label: 'Начать заново: новая сессия' },
   { id: 'compact', label: 'Сжать контекст' },
   { id: 'cycleMode', label: 'Сменить режим', keys: 'Shift+Tab' },
   { id: 'voice', label: 'Голосовой ввод', keys: 'Ctrl+Пробел' },

@@ -19,6 +19,7 @@ export const CHANNELS = Object.freeze({
   tabsUpdate: 'tabs:update',
   tabsRestart: 'tabs:restart',
   tabsRetry: 'tabs:retry',
+  tabsReload: 'tabs:reload',
 
   agentSend: 'agent:send',
   agentInterrupt: 'agent:interrupt',
@@ -179,6 +180,10 @@ export const CHANNELS = Object.freeze({
   vpnConnect: 'vpn:connect',
   vpnDisconnect: 'vpn:disconnect',
   vpnTelegram: 'vpn:telegram',
+  // 1.0.3: vpn
+  vpnPasteLink: 'vpn:pasteLink',
+  vpnCheck: 'vpn:check',
+  vpnJournal: 'vpn:journal',
   // main -> renderer (event)
   vpnChanged: 'vpn:changed'
 } as const)
@@ -197,6 +202,7 @@ export const INVOKE_CHANNELS: readonly ChannelName[] = Object.freeze([
   CHANNELS.tabsUpdate,
   CHANNELS.tabsRestart,
   CHANNELS.tabsRetry,
+  CHANNELS.tabsReload,
   CHANNELS.agentSend,
   CHANNELS.agentInterrupt,
   CHANNELS.agentQueueCancel,
@@ -299,7 +305,11 @@ export const INVOKE_CHANNELS: readonly ChannelName[] = Object.freeze([
   CHANNELS.vpnSetOptions,
   CHANNELS.vpnConnect,
   CHANNELS.vpnDisconnect,
-  CHANNELS.vpnTelegram
+  CHANNELS.vpnTelegram,
+  // 1.0.3: vpn
+  CHANNELS.vpnPasteLink,
+  CHANNELS.vpnCheck,
+  CHANNELS.vpnJournal
 ])
 
 

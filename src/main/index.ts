@@ -688,6 +688,7 @@ if (gotLock) void app.whenReady().then(async () => {
   // controller and the IPC share it; every change reaches the window.
   const layout = new LayoutStore(userData, (l) => send(CHANNELS.layoutChanged, l))
 
+  const toldKeys = new Map<string, string>()
   const controller: TabController = new TabController({
     manager,
     autonomy,
@@ -716,10 +717,17 @@ if (gotLock) void app.whenReady().then(async () => {
       // Nor does it show toasts.
       if (!tab || offScreen) return
       if (!event.finished && event.status !== 'waiting' && event.status !== 'error') return
+      // One notification per turn or card: the same key is not told twice.
+      const key = event.attention?.key
+      if (key !== undefined) {
+        if (toldKeys.get(event.tabId) === key) return
+        toldKeys.set(event.tabId, key)
+      }
       notifyIfNeeded({
         settings,
         tab,
         status: event.status,
+        ...(event.attention ? { line: event.attention.line, ...(event.attention.auto ? { auto: true } : {}) } : {}),
         isActive: controller.activeTabId === event.tabId && (mainWindow?.isFocused() ?? false),
         onActivate: () => {
           showWindow()

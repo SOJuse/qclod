@@ -24,6 +24,7 @@ import type { LayoutStore } from '../store/layoutStore'
 import { MAX_QUEUED, seedFromTranscript, type AgentSession, type SessionSeed } from '../agent/AgentSession'
 import { EMPTY_PANEL } from '../agent/panelData'
 import { classifyStartFailure, LOGIN_NEEDED_TEXT } from '../agent/startFailure'
+import { attentionFrom } from '../notifications'
 import type { AgentSessionManager } from '../agent/AgentSessionManager'
 
 export interface TabHistory {
@@ -861,6 +862,8 @@ export class TabController {
       // Only a turn that ran and ended counts as finished.
       if (status === 'idle' && (was === 'busy' || was === 'waiting')) event.finished = true
       if (session.error !== undefined) event.error = session.error
+      const attention = attentionFrom(session.items, status)
+      if (attention) event.attention = attention
       this.deps.onStatus(event)
     })
   }

@@ -1,40 +1,80 @@
 // 1.0.1: vpn — «VPN» in the settings: the link (kept sealed in main), auto-connect, the sites, the state.
-import { useEffect, useState } from 'react'
-import { reasonOf } from '../../ui/StateView'
-import { useVpn, vpnActions, VPN_STATUS_TEXT } from '../../vpn/useVpn'
+// 1.0.3: the mode, «Проверить», a link from the clipboard, the sites one per row, the journal.
+import { X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { parseSites, type VpnCheck } from '../../../shared/vpn'
+import { ipcReason, retryText, useSecondsUntil, useVpn, vpnActions, VPN_STATUS_TEXT } from '../../vpn/useVpn'
+import { sitesLine, VpnModeSwitch } from '../../vpn/VpnModeSwitch'
 import { Field, Group, Toggle } from './parts'
 import './VpnSection.css'
+
+function checkText(c: VpnCheck): string {
+  if (c.error && c.anthropicMs === null) return c.error
+  const parts = [`api.anthropic.com — ${c.anthropicMs ?? '—'} мс`, `адрес через VPN: ${c.tunnelIp ?? 'не узнать'}`]
+  if (c.directIp) parts.push(`без VPN: ${c.directIp}`)
+  return parts.join(' · ')
+}
 
 export function VpnSection(): JSX.Element {
   const vpn = useVpn()
   const [link, setLink] = useState('')
   const [linkError, setLinkError] = useState<string | null>(null)
-  const [sites, setSites] = useState('')
-  const [sitesDirty, setSitesDirty] = useState(false)
+  const [query, setQuery] = useState('')
+  const [adding, setAdding] = useState('')
+  const [addError, setAddError] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [journal, setJournal] = useState<string[] | null>(null)
+  const [copied, setCopied] = useState(false)
+  const left = useSecondsUntil(vpn?.retry?.at)
 
+  const sites = vpn?.sites ?? []
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return q ? sites.filter((s) => s.includes(q)) : sites
+  }, [sites, query])
+
+  // The open journal follows the state.
   useEffect(() => {
-    if (vpn && !sitesDirty) setSites(vpn.sites.join('\n'))
-  }, [vpn, sitesDirty])
+    if (journal === null) return
+    void vpnActions.journal().then(setJournal, () => undefined)
+  }, [vpn])
 
   if (!vpn) return <Group>Загрузка…</Group>
 
-  const saveLink = (): void => {
+  const onLinkResult = (p: Promise<unknown>): void => {
     setLinkError(null)
-    vpnActions.setLink(link).then(
+    p.then(
       () => setLink(''),
-      (e) => setLinkError(reasonOf(e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      (e) => setLinkError(ipcReason(e))
     )
   }
-  const saveSites = (): void => {
-    void vpnActions.setOptions({ sites }).then(() => setSitesDirty(false))
+  const addSite = (): void => {
+    const d = adding.trim()
+    if (!d) return
+    // The same rule main keeps: what is not a domain is said so here, not silently dropped there.
+    const got = parseSites(d)
+    if (got.length === 0) {
+      setAddError('Это не похоже на домен — например, example.com')
+      return
+    }
+    setAddError(null)
+    void vpnActions.setOptions({ sites: [...sites, ...got] }).then(() => setAdding(''))
+  }
+  const removeSite = (d: string): void => void vpnActions.setOptions({ sites: sites.filter((s) => s !== d) })
+  const runCheck = (): void => {
+    setChecking(true)
+    void vpnActions.check().finally(() => setChecking(false))
   }
   const on = vpn.enabled || vpn.status === 'connecting'
+  const retry = vpn.enabled ? retryText(vpn.retry, left) : null
+  const sitesInfo = vpn.enabled ? sitesLine(vpn) : null
 
   return (
     <>
       <Group>
         <p className="settings-hint">
-          Hysteria2 только для Claude Code (локальные чаты) и сайтов из списка. Сам Qclod и серверные чаты идут напрямую.
+          Claude Code (локальные чаты) ходит строго через этот туннель: без него он ждёт, а не идёт напрямую. Всё остальное на
+          компьютере — как обычно: напрямую или через другой VPN, если он включён. Серверные чаты и сам Qclod идут мимо.
         </p>
         <Field label="Ссылка hysteria2://">
           <input
@@ -47,21 +87,31 @@ export function VpnSection(): JSX.Element {
             value={link}
             onChange={(e) => setLink(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && link.trim()) saveLink()
+              if (e.key === 'Enter' && link.trim()) onLinkResult(vpnActions.setLink(link))
             }}
           />
         </Field>
         <div className="vpn-actions">
-          <button type="button" className="btn btn-primary btn-sm" data-testid="vpn-link-save" disabled={!link.trim()} onClick={saveLink}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            data-testid="vpn-link-save"
+            disabled={!link.trim()}
+            onClick={() => onLinkResult(vpnActions.setLink(link))}
+          >
             Сохранить
           </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="vpn-link-paste"
+            title="Ссылка берётся из буфера обмена прямо в защищённое хранилище — окно её не видит"
+            onClick={() => onLinkResult(vpnActions.pasteLink())}
+          >
+            Вставить из буфера
+          </button>
           {vpn.configured && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              data-testid="vpn-link-forget"
-              onClick={() => void vpnActions.setLink('')}
-            >
+            <button type="button" className="btn btn-ghost btn-sm" data-testid="vpn-link-forget" onClick={() => void vpnActions.setLink('')}>
               Забыть ссылку
             </button>
           )}
@@ -84,9 +134,14 @@ export function VpnSection(): JSX.Element {
           {VPN_STATUS_TEXT[vpn.status]}
           {vpn.status === 'connected' && vpn.latencyMs !== null ? ` · ${vpn.latencyMs} мс` : ''}
         </p>
-        {vpn.lastError && (
+        {vpn.lastError && vpn.status !== 'connected' && (
           <p className="settings-warning" data-testid="vpn-error">
             {vpn.lastError}
+          </p>
+        )}
+        {retry && (
+          <p className="settings-hint" data-testid="vpn-retry">
+            {retry}
           </p>
         )}
         <div className="vpn-actions">
@@ -99,8 +154,37 @@ export function VpnSection(): JSX.Element {
           >
             {on ? 'Отключить' : 'Подключить'}
           </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="vpn-check"
+            disabled={!vpn.enabled || checking}
+            onClick={runCheck}
+          >
+            {checking ? 'Проверяем…' : 'Проверить'}
+          </button>
         </div>
-        <p className="settings-hint">Применится к новым чатам; «Начать заново» — сразу.</p>
+        {vpn.check && (
+          <p className={vpn.check.error ? 'settings-warning' : 'settings-hint'} data-testid="vpn-check-result">
+            {checkText(vpn.check)}
+          </p>
+        )}
+        <p className="settings-hint">
+          Применится к новым чатам; открытые — после «Начать заново».
+        </p>
+      </Group>
+      <Group title="Что идёт через VPN">
+        <VpnModeSwitch vpn={vpn} prefix="vpn-section" />
+        <p className="settings-hint">
+          {vpn.mode === 'claude'
+            ? 'Только Claude Code и Telegram. Браузер и остальные программы — как обычно.'
+            : 'Плюс сайты из списка ниже — в браузере и программах, что следуют системному прокси.'}
+        </p>
+        {sitesInfo && (
+          <p className={sitesInfo.tone === 'warn' ? 'settings-warning' : 'settings-hint'} data-testid="vpn-sites-state">
+            {sitesInfo.text}
+          </p>
+        )}
       </Group>
       <Group title="Telegram">
         <p data-testid="vpn-telegram-addr">SOCKS5 127.0.0.1:{vpn.socksPort}</p>
@@ -122,38 +206,106 @@ export function VpnSection(): JSX.Element {
             Скопировать
           </button>
         </div>
-        <p className="settings-hint">Telegram будет ходить через VPN, пока Qclod запущен и VPN подключён.</p>
+        <p className="settings-hint">Telegram ходит через VPN в обоих режимах, пока Qclod запущен и VPN подключён.</p>
       </Group>
-      <Group title="Сайты через VPN">
-        <p className="settings-hint">
-          По домену в строке, поддомены тоже. Остальное — напрямую.
-          {window.qclod.platform !== 'win32' ? ' На Mac сайты через VPN — в следующей версии.' : ''}
-        </p>
-        <textarea
-          className="field vpn-sites"
-          data-testid="vpn-sites"
-          rows={10}
-          spellCheck={false}
-          value={sites}
-          onChange={(e) => {
-            setSites(e.target.value)
-            setSitesDirty(true)
-          }}
-          onBlur={() => sitesDirty && saveSites()}
-        />
+      <Group title={`Сайты через VPN (${sites.length})`}>
+        <p className="settings-hint">Для режима «Claude + сайты». Поддомены тоже.</p>
+        <div className="vpn-sites-tools">
+          <input
+            type="search"
+            className="field"
+            data-testid="vpn-sites-search"
+            placeholder="Найти"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <input
+            type="text"
+            className="field"
+            data-testid="vpn-sites-add-input"
+            placeholder="Добавить домен"
+            spellCheck={false}
+            value={adding}
+            onChange={(e) => {
+              setAdding(e.target.value)
+              setAddError(null)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') addSite()
+            }}
+          />
+          <button type="button" className="btn btn-ghost btn-sm" data-testid="vpn-sites-add" disabled={!adding.trim()} onClick={addSite}>
+            Добавить
+          </button>
+        </div>
+        {addError && (
+          <p className="settings-warning" data-testid="vpn-sites-add-error">
+            {addError}
+          </p>
+        )}
+        <ul className="vpn-sites" data-testid="vpn-sites">
+          {shown.map((d) => (
+            <li key={d} className="vpn-site" data-testid="vpn-site">
+              <span>{d}</span>
+              <button
+                type="button"
+                className="vpn-site-remove"
+                aria-label={`Убрать ${d}`}
+                title="Убрать"
+                data-testid={`vpn-site-remove-${d}`}
+                onClick={() => removeSite(d)}
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+          {shown.length === 0 && <li className="vpn-site is-empty">{query ? 'Ничего не найдено' : 'Список пуст'}</li>}
+        </ul>
         <div className="vpn-actions">
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             data-testid="vpn-sites-defaults"
-            onClick={() => {
-              setSitesDirty(false)
-              void vpnActions.setOptions({ sites: 'defaults' })
-            }}
+            onClick={() => void vpnActions.setOptions({ sites: 'defaults' })}
           >
             Вернуть заготовки
           </button>
         </div>
+      </Group>
+      <Group title="Журнал подключения">
+        <div className="vpn-actions">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="vpn-journal-toggle"
+            onClick={() => (journal === null ? void vpnActions.journal().then(setJournal) : setJournal(null))}
+          >
+            {journal === null ? 'Показать' : 'Скрыть'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="vpn-journal-copy"
+            onClick={() =>
+              void vpnActions
+                .journal()
+                .then((lines) => navigator.clipboard.writeText(lines.join('\n')))
+                .then(() => {
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 1500)
+                })
+                .catch(() => undefined)
+            }
+          >
+            {copied ? 'Скопировано' : 'Скопировать'}
+          </button>
+        </div>
+        {journal !== null && (
+          <pre className="vpn-journal" data-testid="vpn-journal">
+            {journal.length ? journal.join('\n') : 'Пока пусто'}
+          </pre>
+        )}
+        <p className="settings-hint">Последние 200 строк, без паролей и без адресов отдельных запросов.</p>
       </Group>
     </>
   )

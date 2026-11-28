@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent, PointerEvent, ReactNode, WheelEvent } from 'react'
+import { ArrowDown } from 'lucide-react'
 import type { RibbonItem as Item } from '../../shared/types'
 import type { CardAnswers } from '../chat/cardAnswers'
 import { childrenByParent } from '../chat/children'
@@ -49,25 +50,40 @@ export function Ribbon({
   const [, forceRender] = useState(0)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(600)
-  /** Following the bottom is the default; scrolling up on purpose turns it off. */
-  const stickToBottom = useRef(true)
+  /**
+   * Following the bottom is the default. The person scrolling up — the wheel,
+   * a key, the scroll bar, by any amount — turns it off at once, before the
+   * next change can pull the view back down; back at the bottom it is on again.
+   */
+  const follow = useRef(true)
+  /** The same, for drawing «↓ К новым». */
+  const [following, setFollowing] = useState(true)
+  /**
+   * Not following: the row the person reads and how far below the top of the
+   * view it starts. Whatever changes above it — a row measured for the first
+   * time, a run of calls folded into one — the view is moved so that it stays
+   * where it was. The browser's own anchoring is off (Ribbon.css): it does not
+   * know rows that are spacers one moment and DOM the next.
+   */
+  const anchor = useRef<{ id: string; delta: number } | null>(null)
+  /** Where Qclod itself last put the view: its own scroll is not the person's. */
+  const ours = useRef<number | null>(null)
+  const lastTop = useRef(0)
 
   // Only top-level items are rows; a subagent's own calls live inside its card.
   // Both come from one pass over the ribbon per change, not one per card.
   // A card in the pinned strip is not a row; runs of one kind of call are one.
-  const rows = useMemo(
-    () =>
-      groupRows(
-        items.filter((item) => item.parentId === undefined),
-        (item) => isPinnedCard(item, items)
-      ),
-    [items]
-  )
+  const topLevel = useMemo(() => items.filter((item) => item.parentId === undefined), [items])
+  const rows = useMemo(() => groupRows(topLevel, (item) => isPinnedCard(item, items)), [topLevel, items])
   const stale = useMemo(
     () => new Set(items.filter((item) => isStaleQuestion(item, items)).map((item) => item.id)),
     [items]
   )
   const byParent = useMemo(() => childrenByParent(items), [items])
+  /** How many top-level items there were when the person left the bottom: the rest are new. */
+  const seen = useRef(0)
+  const topCount = useRef(0)
+  topCount.current = topLevel.length
 
   const offsets: number[] = []
   let total = 0
@@ -95,43 +111,143 @@ export function Ribbon({
     forceRender((n) => n + 1)
   }, [])
 
+  const setFollow = useCallback((on: boolean): void => {
+    if (follow.current === on) return
+    follow.current = on
+    if (!on) seen.current = topCount.current
+    else anchor.current = null
+    setFollowing(on)
+  }, [])
+
+  /** The view put at `top` by Qclod: remembered, so its scroll event is not read as the person's. */
+  const place = useCallback((el: HTMLDivElement, top: number): void => {
+    const before = el.scrollTop
+    el.scrollTop = top
+    if (el.scrollTop !== before) ours.current = el.scrollTop
+    lastTop.current = el.scrollTop
+    setScrollTop(el.scrollTop)
+  }, [])
+
+  /** The first row whose foot is below the top of the view, and where it starts. */
+  const takeAnchor = useCallback((el: HTMLDivElement): void => {
+    const top = el.getBoundingClientRect().top
+    for (const row of el.querySelectorAll<HTMLElement>('[data-row]')) {
+      const box = row.getBoundingClientRect()
+      if (box.bottom > top + 1) {
+        anchor.current = { id: row.dataset['row']!, delta: box.top - top }
+        return
+      }
+    }
+    anchor.current = null
+  }, [])
+
   const onScroll = useCallback((): void => {
     const el = viewport.current
     if (!el) return
-    setScrollTop(el.scrollTop)
-    stickToBottom.current = el.scrollHeight - el.clientHeight - el.scrollTop < 40
-  }, [])
+    const top = el.scrollTop
+    const own = ours.current !== null && Math.abs(top - ours.current) < 1
+    ours.current = null
+    if (!own) {
+      const gap = el.scrollHeight - el.clientHeight - top
+      // At the very bottom it follows, whoever put it there (a ribbon that got shorter, too).
+      if (gap < 4) setFollow(true)
+      else if (top < lastTop.current - 1) setFollow(false)
+      else if (top > lastTop.current && gap < 40) setFollow(true)
+    }
+    lastTop.current = top
+    setScrollTop(top)
+    if (!follow.current) takeAnchor(el)
+  }, [setFollow, takeAnchor])
+
+  /** The person's own move up, seen before the scroll it makes. */
+  const onWheel = useCallback(
+    (e: WheelEvent<HTMLDivElement>): void => {
+      if (e.deltaY >= 0) return
+      // A block with its own scroll (a long output) takes the wheel first: the ribbon does not move.
+      for (let node = e.target as HTMLElement | null; node && node !== viewport.current; node = node.parentElement) {
+        const overflow = getComputedStyle(node).overflowY
+        if ((overflow === 'auto' || overflow === 'scroll') && node.scrollTop > 0) return
+      }
+      setFollow(false)
+    },
+    [setFollow]
+  )
+  const onKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>): void => {
+      // The arrows in a card's own field move its caret, not the ribbon.
+      if ((e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return
+      if (e.key === 'PageUp' || e.key === 'ArrowUp' || e.key === 'Home') setFollow(false)
+    },
+    [setFollow]
+  )
+  /** A press on the scroll bar: dragging it up is the person's too. */
+  const onPointerDown = useCallback(
+    (e: PointerEvent<HTMLDivElement>): void => {
+      const el = viewport.current
+      if (el && e.target === el && e.nativeEvent.offsetX > el.clientWidth) setFollow(false)
+    },
+    [setFollow]
+  )
 
   useEffect(() => {
     const el = viewport.current
     if (!el) return
-    const observer = new ResizeObserver(() => setViewportHeight(el.clientHeight))
+    // The view's own box changes too when the dock under it grows (--dock-h is
+    // its padding): following, the last line stays above the dock.
+    const observer = new ResizeObserver(() => {
+      setViewportHeight(el.clientHeight)
+      if (follow.current) place(el, el.scrollHeight)
+    })
     observer.observe(el)
     setViewportHeight(el.clientHeight)
     return () => observer.disconnect()
-  }, [])
+  }, [place])
 
   // A tab opens at the end of its conversation, which is where the work is.
   // The component is keyed by tab, so this runs once per tab rather than
   // carrying the previous tab's position into the new one.
   useLayoutEffect(() => {
     const el = viewport.current
-    if (!el) return
-    el.scrollTop = el.scrollHeight
-    setScrollTop(el.scrollTop)
-    stickToBottom.current = true
-  }, [])
+    if (el) place(el, el.scrollHeight)
+  }, [place])
 
+  // After every change, before it is painted: following — to the bottom;
+  // reading — the row being read back where it was, whatever moved above it.
   useLayoutEffect(() => {
     const el = viewport.current
-    if (!el || !stickToBottom.current) return
-    el.scrollTop = el.scrollHeight
-    setScrollTop(el.scrollTop)
-  }, [items, total])
+    if (!el) return
+    if (follow.current) {
+      if (el.scrollHeight - el.clientHeight - el.scrollTop >= 1) place(el, el.scrollHeight)
+      return
+    }
+    const a = anchor.current
+    if (!a) return
+    const row = el.querySelector<HTMLElement>(`[data-row="${CSS.escape(a.id)}"]`)
+    if (!row) return
+    const shift = row.getBoundingClientRect().top - el.getBoundingClientRect().top - a.delta
+    if (Math.abs(shift) >= 1) place(el, el.scrollTop + shift)
+  })
+
+  const jumpToNew = useCallback((): void => {
+    const el = viewport.current
+    if (!el) return
+    setFollow(true)
+    place(el, el.scrollHeight)
+  }, [place, setFollow])
+
+  const fresh = following ? 0 : Math.max(0, topLevel.length - seen.current)
 
   return (
     <div className="ribbon-wrap">
-      <div className="ribbon" data-testid="ribbon" ref={viewport} onScroll={onScroll}>
+      <div
+        className="ribbon"
+        data-testid="ribbon"
+        ref={viewport}
+        onScroll={onScroll}
+        onWheel={onWheel}
+        onKeyDown={onKeyDown}
+        onPointerDown={onPointerDown}
+      >
         <div style={{ height: padTop }} aria-hidden />
         {visible.map((row) => (
           <RibbonRow
@@ -148,6 +264,20 @@ export function Ribbon({
         ))}
         <div style={{ height: padBottom }} aria-hidden />
       </div>
+      {!following && rows.length > 0 && (
+        <button
+          type="button"
+          className="ribbon-jump"
+          data-testid="ribbon-jump"
+          data-count={fresh}
+          title="К последним сообщениям"
+          onClick={jumpToNew}
+        >
+          <ArrowDown size={14} aria-hidden="true" />
+          <span>К новым</span>
+          {fresh > 0 && <span className="ribbon-jump-count">{fresh}</span>}
+        </button>
+      )}
       {rows.length === 0 && whenEmpty}
     </div>
   )

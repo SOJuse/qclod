@@ -222,7 +222,7 @@ export function RibbonRow({
   })
 
   return (
-    <div className="ribbon-row" ref={host} data-testid={`ribbon-${group ? 'toolGroup' : item.kind}`}>
+    <div className="ribbon-row" ref={host} data-row={rowId} data-testid={`ribbon-${group ? 'toolGroup' : item.kind}`}>
       {render()}
     </div>
   )

@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Download, ExternalLink, X } from 'lucide-react'
-import type { FileSource, TabId, ViewerContent } from '../../../shared/types'
+import type { FileSource, ResolvedPath, TabId, ViewerContent } from '../../../shared/types'
+import { Markdown, type MarkdownDoc } from '../../markdown/Markdown'
+import { isMarkdownPath } from '../../markdown/docLinks'
+import { useAppStore } from '../../state/useAppStore'
 import { bytes } from '../../../shared/format'
 import { highlight } from '../../markdown/highlight'
 import { StateView, reasonOf } from '../../ui/StateView'
@@ -21,8 +24,31 @@ export const VIEWER_TEXTS = {
   openLocalFailed: (reason: string) => `Не удалось открыть: ${reason}`,
   openLocal: 'Открыть в программе',
   close: 'Закрыть',
-  loading: 'Читаю файл…'
+  loading: 'Читаю файл…',
+  mdPreview: 'Просмотр',
+  mdText: 'Текст',
+  mdSwitch: 'Как показать Markdown'
 } as const
+
+/** How a markdown file is shown: rendered or as its text. Remembered for the next one (1.0.3). */
+export type MarkdownMode = 'preview' | 'text'
+const MD_MODE_KEY = 'qclod.viewer.markdown'
+
+export function loadMarkdownMode(): MarkdownMode {
+  try {
+    return window.localStorage?.getItem(MD_MODE_KEY) === 'text' ? 'text' : 'preview'
+  } catch {
+    return 'preview'
+  }
+}
+
+export function saveMarkdownMode(mode: MarkdownMode): void {
+  try {
+    window.localStorage?.setItem(MD_MODE_KEY, mode)
+  } catch {
+    // Not remembered: the next file opens rendered.
+  }
+}
 
 interface ViewProps {
   source: FileSource
@@ -39,6 +65,8 @@ interface ViewProps {
   onClose(): void
   /** The close button's text: «Закрыть», or where it goes back to («Назад к изменениям»). */
   closeLabel?: string
+  /** A markdown file: shown rendered or as text, and how its links open (1.0.3). */
+  markdown?: { tabId: TabId; doc: MarkdownDoc; mode: MarkdownMode; onMode: (mode: MarkdownMode) => void }
 }
 
 /** The text's lines, highlighted when it is not too long for it. */
@@ -81,9 +109,11 @@ export function FileViewerView({
   openError = null,
   onOpen,
   onClose,
-  closeLabel = VIEWER_TEXTS.close
+  closeLabel = VIEWER_TEXTS.close,
+  markdown
 }: ViewProps): JSX.Element {
   const remote = source.kind === 'remote'
+  const rendered = markdown !== undefined && markdown.mode === 'preview'
   return (
     <div className="file-viewer" data-testid="file-viewer" data-source={source.kind}>
       <header className="viewer-head">
@@ -93,6 +123,22 @@ export function FileViewerView({
         <span className="viewer-badge" data-testid="viewer-readonly">
           {VIEWER_TEXTS.readOnly}
         </span>
+        {markdown && (
+          <span className="viewer-switch" role="group" aria-label={VIEWER_TEXTS.mdSwitch}>
+            {(['preview', 'text'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className="viewer-switch-button"
+                data-testid={mode === 'preview' ? 'viewer-md-preview' : 'viewer-md-text'}
+                aria-pressed={markdown.mode === mode}
+                onClick={() => markdown.onMode(mode)}
+              >
+                {mode === 'preview' ? VIEWER_TEXTS.mdPreview : VIEWER_TEXTS.mdText}
+              </button>
+            ))}
+          </span>
+        )}
         <button
           type="button"
           className="viewer-button"
@@ -134,7 +180,13 @@ export function FileViewerView({
                 {VIEWER_TEXTS.truncated}
               </p>
             )}
-            <TextLines text={content.text} language={content.language} line={line} />
+            {rendered ? (
+              <div className="viewer-md" data-testid="viewer-markdown">
+                <Markdown text={content.text} tabId={markdown.tabId} doc={markdown.doc} />
+              </div>
+            ) : (
+              <TextLines text={content.text} language={content.language} line={line} />
+            )}
           </>
         )}
       </div>
@@ -181,6 +233,25 @@ export function FileViewer(props: {
     self.current?.querySelector('[data-line-mark]')?.scrollIntoView({ block: 'center' })
   }, [content, line])
 
+  // A markdown file: rendered or as text, the way the last one was left.
+  const [mdMode, setMdMode] = useState<MarkdownMode>(loadMarkdownMode)
+  const onMdMode = useCallback((mode: MarkdownMode): void => {
+    setMdMode(mode)
+    saveMarkdownMode(mode)
+  }, [])
+  // A link in it: a file opens here, in its place; a folder as a path is opened elsewhere.
+  const openLinked = useCallback(
+    (target: ResolvedPath): void => {
+      if (!target.isDir) {
+        useAppStore.getState().setPaneLayer(tabId, { kind: 'file', path: target.absPath, ...(target.line ? { line: target.line } : {}) })
+      } else if (source.kind === 'local') void window.qclod.openPath(tabId, target.absPath)
+      else void navigator.clipboard.writeText(target.absPath).catch(() => undefined)
+    },
+    [tabId, source.kind]
+  )
+  const doc = useMemo<MarkdownDoc>(() => ({ path, source, open: openLinked }), [path, sourceKey, openLinked]) // eslint-disable-line react-hooks/exhaustive-deps
+  const markdown = isMarkdownPath(path) ? { tabId, doc, mode: mdMode, onMode: onMdMode } : undefined
+
   /** One opening at a time: a second click while a file is coming down does nothing. */
   const [opening, setOpening] = useState(false)
   const [openError, setOpenError] = useState<string | null>(null)
@@ -215,6 +286,7 @@ export function FileViewer(props: {
         onOpen={onOpen}
         onClose={onClose}
         {...(closeLabel !== undefined ? { closeLabel } : {})}
+        {...(markdown ? { markdown } : {})}
       />
 
     </div>

@@ -4,6 +4,7 @@ import { linkify } from './linkify'
 import { PathMenu } from './PathMenu'
 import { freshTarget } from './useResolvedPaths'
 import { useAppStore } from '../state/useAppStore'
+import { isMarkdownPath } from '../markdown/docLinks'
 import './Paths.css'
 
 /**
@@ -29,7 +30,10 @@ export function PathLink({
     void freshTarget(tabId, target).then((fresh) => {
       if (!fresh) return
       const state = useAppStore.getState()
-      if (state.tabs.find((t) => t.id === tabId)?.server === undefined) {
+      // A markdown file opens rendered in the pane's viewer, here or on a server (1.0.3).
+      if (!fresh.isDir && isMarkdownPath(fresh.absPath)) {
+        state.setPaneLayer(tabId, { kind: 'file', path: fresh.absPath, ...(fresh.line ? { line: fresh.line } : {}) })
+      } else if (state.tabs.find((t) => t.id === tabId)?.server === undefined) {
         void window.qclod.openPath(tabId, fresh.absPath)
       } else if (fresh.isDir) {
         void navigator.clipboard.writeText(fresh.absPath).catch(() => undefined)

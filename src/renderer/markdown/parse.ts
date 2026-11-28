@@ -18,6 +18,7 @@ export type Span =
   | { kind: 'em'; spans: Span[] }
   | { kind: 'strike'; spans: Span[] }
   | { kind: 'link'; href: string; spans: Span[] }
+  | { kind: 'image'; src: string; alt: string }
 
 export interface ListItem {
   spans: Span[]
@@ -219,7 +220,15 @@ function parseList(lines: string[], start: number): [Block, number] {
 
 // ------------------------------------------------------------------ inline
 
-const LINK = /^\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/
+/** `[words](address)`; an address with spaces goes in `<…>`, as CommonMark has it. */
+const LINK = /^\[([^\]]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/
+/** `![alt](src)`: a picture, drawn only where its file can be read (the file viewer). */
+const IMAGE = /^!\[([^\]]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/
+
+/** The address as written, without the `<…>` that let it hold spaces. */
+function address(raw: string): string {
+  return raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw
+}
 const BARE_URL = /^(https?:\/\/[^\s<>()]+[^\s<>().,!?;:])/
 
 /**
@@ -259,11 +268,21 @@ export function parseInline(source: string): Span[] {
       continue
     }
 
+    if (char === '!' && source[i + 1] === '[') {
+      const image = IMAGE.exec(rest)
+      if (image) {
+        flush()
+        spans.push({ kind: 'image', src: address(image[2]!), alt: image[1]! })
+        i += image[0].length
+        continue
+      }
+    }
+
     if (char === '[') {
       const link = LINK.exec(rest)
       if (link) {
         flush()
-        spans.push({ kind: 'link', href: link[2]!, spans: parseInline(link[1]!) })
+        spans.push({ kind: 'link', href: address(link[2]!), spans: parseInline(link[1]!) })
         i += link[0].length
         continue
       }

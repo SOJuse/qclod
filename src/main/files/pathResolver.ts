@@ -140,7 +140,9 @@ export class PathResolver {
     // `C:foo` is relative to drive C's own current folder, not the tab's.
     if (/^[A-Za-z]:(?![\\/])/.test(path)) return null
     if (!isLocalDrivePath(win32.resolve(cwd))) return null
-    const abs = win32.resolve(cwd, path)
+    // `~\…` and `~/…`: the home folder, as the agent's shell reads it.
+    const home = path === '~' || /^~[\\/]/.test(path)
+    const abs = home ? win32.resolve(homedir(), `.${path.slice(1)}`) : win32.resolve(cwd, path)
     return isLocalDrivePath(abs) && !namesDevice(abs) ? abs : null
   }
 

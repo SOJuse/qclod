@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchQclod } from './helpers/launch'
+import { shot } from './helpers/shot'
 import { resumedSession, writeTranscript } from '../fixtures/transcript.mjs'
 
 /*
@@ -47,35 +48,69 @@ const THREE = [
 
 const openAgents = (win: Page): Locator => win.locator('[data-testid="open-agents"]:visible')
 const layer = (win: Page): Locator => win.locator('[data-testid="pane-layer"]:visible')
-const nodes = (win: Page): Locator => layer(win).locator('[data-testid="agent-node"]')
+/** The board's cards (the default view). */
+const nodes = (win: Page): Locator => layer(win).locator('[data-testid="agent-card"]')
 const node = (win: Page, name: string): Locator => nodes(win).filter({ hasText: name })
+/** The graph's boxes (only when agents nest). */
+const graphNode = (win: Page, name: string): Locator => layer(win).locator('[data-testid="agent-node"]').filter({ hasText: name })
+const group = (win: Page, key: string): Locator => layer(win).locator(`[data-testid="agents-group"][data-group="${key}"]`)
 
-/** The animation on a node's glow (::after): «agent-breathe» while it works, «none» otherwise. */
+/** The animation on a card's or node's glow (::after): «agent-breathe» while it works, «none» otherwise. */
 function glow(target: Locator): Promise<string> {
   return target.evaluate((el) => getComputedStyle(el, '::after').animationName)
 }
 
-test('кнопка «Агенты» открывает граф; три сабагента — три узла; работающий дышит, законченный нет', async () => {
+/** An agent that starts an agent: the graph is offered then. */
+const NESTED = [
+  {
+    kind: 'subagent',
+    name: 'Разбор вставки',
+    agentType: 'Explore',
+    agentId: 'a0000000000000010',
+    steps: [
+      {
+        kind: 'subagent',
+        name: 'Чтение буфера',
+        agentId: 'a0000000000000011',
+        steps: [read('src/clipboard.ts')],
+        holdMs: 60000
+      }
+    ]
+  }
+]
+
+test('кнопка «Агенты» открывает доску; три сабагента — три карточки по группам; работающий дышит, законченный нет', async () => {
   const { app, win } = await launchQclod({ script: { steps: THREE } })
   try {
     await expect(openAgents(win)).toHaveText('Агенты (1)', { timeout: 15000 })
     await openAgents(win).click()
-    await expect(layer(win).locator('[data-testid="agent-graph"]')).toBeVisible()
+    await expect(layer(win).locator('[data-testid="agent-board"]')).toBeVisible()
     await expect(nodes(win)).toHaveCount(3)
-    await expect(layer(win).locator('[data-testid="agents-count"]')).toHaveText('работают: 1 · всего: 3')
+    await expect(layer(win).locator('[data-testid="agents-count"]')).toHaveText(/^Готово 2 из 3 · работают 1/)
+    await expect(layer(win).locator('[data-testid="agents-progress"]')).toHaveAttribute('aria-valuenow', '2')
+    // No agent started another: no graph to offer.
+    await expect(layer(win).locator('[data-testid="agents-view-board"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(layer(win).locator('[data-testid="agents-view-graph"]')).toHaveCount(0)
 
     const running = node(win, 'Правка onPaste')
     const done = node(win, 'Обзор вставки')
+    await expect(group(win, 'running').locator('[data-testid="agent-card"]')).toHaveCount(1)
+    await expect(group(win, 'done').locator('[data-testid="agent-card"]')).toHaveCount(2)
+    await expect(group(win, 'problem')).toHaveCount(0)
     await expect(running).toHaveAttribute('data-state', 'running')
-    await expect(running).toContainText('работает')
+    // Its last call, with what it was called on.
+    await expect(running.locator('[data-testid="agent-card-now"]')).toHaveText('сейчас: Read paste.ts')
     await expect(done).toHaveAttribute('data-state', 'done')
-    await expect(done).toContainText('готов')
+    // A finished one: the first line of what it wrote back, its tokens.
+    await expect(done.locator('[data-testid="agent-card-now"]')).toHaveText('Вставка падает в onPaste: пустой clipboardData.')
+    await expect(done).toContainText('18k токенов')
+    await expect(done).toContainText('Explore')
     expect(await glow(running)).toBe('agent-breathe')
     expect(await glow(done)).toBe('none')
-    // The links to a working agent run; the rest stand still.
-    await expect(layer(win).locator('.agent-edge.is-live')).toHaveCount(1)
-    // What does not fit in the box is in its hint: tokens, the estimate, calls.
-    await expect(done).toHaveAttribute('title', /18k токенов · (≈ \$|стоимость неизвестна).* · 7 вызовов/)
+    // «Стоп» only where an agent works; the buttons name their agent.
+    await expect(running.getByRole('button', { name: 'Остановить агента general-purpose «Правка onPaste»' })).toBeVisible()
+    await expect(done.locator('[data-testid="agent-card-stop"]')).toHaveCount(0)
+    await expect(done.getByRole('button', { name: 'Лента агента Explore «Обзор вставки»' })).toBeVisible()
 
     // The pinned cards and the input stay in view under the layer.
     await expect(win.locator('[data-testid="composer-input"]:visible')).toBeVisible()
@@ -107,7 +142,7 @@ test('переключатель «Таймлайн» показывает по�
   }
 })
 
-test('клик по узлу открывает ленту сабагента с его текстом и задачей; «← Все агенты» возвращает', async () => {
+test('клик по карточке открывает ленту сабагента с его текстом и задачей; «← Все агенты» возвращает к доске', async () => {
   const { app, win } = await launchQclod({ script: { steps: THREE } })
   try {
     await expect(openAgents(win)).toHaveText('Агенты (1)', { timeout: 15000 })
@@ -130,8 +165,22 @@ test('клик по узлу открывает ленту сабагента с
     await expect(win.locator('[data-testid="composer-input"]:visible')).toHaveCount(0)
 
     await view.getByRole('button', { name: 'Назад ко всем агентам' }).click()
-    await expect(layer(win).locator('[data-testid="agent-graph"]')).toBeVisible()
+    await expect(layer(win).locator('[data-testid="agent-board"]')).toBeVisible()
+    // The focus is back on the card the ribbon was opened from.
+    await expect(node(win, 'Обзор вставки')).toBeFocused()
     await expect(win.locator('[data-testid="composer-input"]:visible')).toBeVisible()
+
+    // The keyboard: the arrows move over the cards, Enter opens the ribbon, Esc closes the layer.
+    await win.keyboard.press('ArrowRight')
+    await expect(node(win, 'Прогон тестов')).toBeFocused()
+    await win.keyboard.press('Enter')
+    await expect(view).toBeVisible()
+    await expect(view).toContainText('Прогон тестов')
+    await view.getByRole('button', { name: 'Назад ко всем агентам' }).click()
+    await expect(node(win, 'Прогон тестов')).toBeFocused()
+    await win.keyboard.press('Escape')
+    await expect(layer(win)).toHaveCount(0)
+    await expect(openAgents(win)).toBeFocused()
   } finally {
     await app.close()
   }
@@ -209,7 +258,127 @@ test('«Остановить» у работающего агента: сост�
   }
 })
 
-test('прошлый разговор с подагентом Explore (фикстура resumedSession) — узел в графе и строка в таймлайне', async () => {
+test('«Стоп» на карточке доски: «Останавливаю…», карточка уходит в «Ошибка или остановлены», лента не открывается', async () => {
+  const { app, win } = await launchQclod({ script: { steps: [THREE[2], { kind: 'text', text: 'Ход главного дошёл до конца.' }] } })
+  try {
+    await expect(openAgents(win)).toHaveText('Агенты (1)', { timeout: 15000 })
+    await openAgents(win).click()
+    const card = node(win, 'Правка onPaste')
+    await expect(card).toHaveAttribute('data-state', 'running')
+    await card.locator('[data-testid="agent-card-stop"]').click()
+    await expect(group(win, 'problem').locator('[data-testid="agent-card"]')).toHaveCount(1, { timeout: 10000 })
+    await expect(card).toHaveAttribute('data-state', 'stopped')
+    await expect(card).toContainText('остановлен')
+    await expect(card.locator('[data-testid="agent-card-stop"]')).toHaveCount(0)
+    await expect(card.locator('[data-testid="agent-stop-error"]')).toHaveCount(0)
+    await expect(group(win, 'running')).toHaveCount(0)
+    await expect(layer(win).locator('[data-testid="agent-view"]')).toHaveCount(0)
+    await expect(layer(win).locator('[data-testid="agents-count"]')).toHaveText(/^Готово 0 из 1 · остановлены 1/)
+  } finally {
+    await app.close()
+  }
+})
+
+/** Seven agents side by side, as the main agent starts them: three done in the foreground, four in the background. */
+const SEVEN = [
+  {
+    kind: 'backgroundAgent',
+    name: 'Обзор модулей',
+    agentType: 'Explore',
+    agentId: 'a00000000000000b1',
+    pauseMs: 150,
+    finish: { status: 'completed', summary: 'Модулей 14, циклов нет.', tokens: 22000, toolUses: 9, durationMs: 31000 }
+  },
+  {
+    kind: 'backgroundAgent',
+    name: 'Проверка типов',
+    agentId: 'a00000000000000b2',
+    pauseMs: 150,
+    finish: { status: 'failed', summary: 'tsc упал: нет файла tsconfig.json', tokens: 3000, toolUses: 2, durationMs: 4000 }
+  },
+  {
+    kind: 'backgroundAgent',
+    name: 'Сборка проекта',
+    agentId: 'a00000000000000b3',
+    pauseMs: 150,
+    progress: [{ summary: 'Собирает renderer', tokens: 5000, toolUses: 3, durationMs: 6000, lastTool: 'Bash' }],
+    finish: null
+  },
+  {
+    kind: 'backgroundAgent',
+    name: 'Наблюдение за логами',
+    agentType: 'general-purpose',
+    agentId: 'a00000000000000b4',
+    pauseMs: 150,
+    progress: [{ tokens: 1000, toolUses: 1, durationMs: 2000, lastTool: 'Read' }],
+    finish: null
+  },
+  THREE[0],
+  THREE[1],
+  {
+    kind: 'subagent',
+    name: 'Поиск дублей',
+    agentType: 'Explore',
+    agentId: 'a0000000000000004',
+    steps: [{ kind: 'tool', name: 'Grep', input: { pattern: 'onPaste' }, result: '3 файла' }],
+    stats: { totalTokens: 12000, totalDurationMs: 15000, totalToolUseCount: 4 },
+    report: '**Дублей нет.**\nonPaste объявлен один раз.'
+  },
+  { kind: 'text', text: 'Запустил семерых.' }
+]
+
+test('доска при семи агентах: группы, «сейчас:», прогресс; клик по карточке — лента; «Граф» не предлагается', async () => {
+  const { app, win } = await launchQclod({ script: { steps: SEVEN } })
+  try {
+    await expect(win.locator('[data-testid="ribbon"]:visible')).toContainText('Запустил семерых.', { timeout: 20000 })
+    await openAgents(win).click()
+    await expect(nodes(win)).toHaveCount(7)
+    await expect(group(win, 'running').locator('[data-testid="agent-card"]')).toHaveCount(2, { timeout: 15000 })
+    await expect(group(win, 'done').locator('[data-testid="agent-card"]')).toHaveCount(4)
+    await expect(group(win, 'problem').locator('[data-testid="agent-card"]')).toHaveCount(1)
+    await expect(layer(win).locator('.agent-group-title')).toHaveText(['Работают2', 'Готовы4', 'Ошибка или остановлены1'])
+    await expect(layer(win).locator('[data-testid="agents-count"]')).toHaveText(/^Готово 4 из 7 · работают 2 · ошибка 1/)
+    await expect(layer(win).locator('[data-testid="agents-view-graph"]')).toHaveCount(0)
+
+    await expect(node(win, 'Сборка проекта').locator('[data-testid="agent-card-now"]')).toHaveText('сейчас: Собирает renderer')
+    await expect(node(win, 'Сборка проекта')).toContainText('фон')
+    await expect(node(win, 'Поиск дублей').locator('[data-testid="agent-card-now"]')).toHaveText('Дублей нет.')
+    await expect(node(win, 'Проверка типов').locator('[data-testid="agent-card-now"]')).toHaveText('tsc упал: нет файла tsconfig.json')
+    await expect(node(win, 'Проверка типов')).toContainText('ошибка')
+
+    // The working one's time ticks.
+    const time = node(win, 'Сборка проекта').locator('[data-testid="agent-card-time"]')
+    const before = await time.textContent()
+    await expect(time).not.toHaveText(before ?? '', { timeout: 4000 })
+
+    await node(win, 'Поиск дублей').locator('.agent-card-task').click()
+    const view = layer(win).locator('[data-testid="agent-view"]')
+    await expect(view).toBeVisible()
+    await expect(view).toContainText('Поиск дублей')
+  } finally {
+    await app.close()
+  }
+})
+
+test('вложенные агенты: «из …» на карточке, вкладка «Граф» с живыми связями', async () => {
+  const { app, win } = await launchQclod({ script: { steps: NESTED } })
+  try {
+    await expect(openAgents(win)).toHaveText('Агенты (2)', { timeout: 15000 })
+    await openAgents(win).click()
+    await expect(nodes(win)).toHaveCount(2)
+    await expect(node(win, 'Чтение буфера')).toContainText('из Explore')
+    await expect(node(win, 'Чтение буфера').locator('[data-testid="agent-card-now"]')).toHaveText('сейчас: Read clipboard.ts')
+    await layer(win).locator('[data-testid="agents-view-graph"]').click()
+    await expect(layer(win).locator('[data-testid="agent-graph"]')).toBeVisible()
+    await expect(graphNode(win, 'Чтение буфера')).toHaveAttribute('data-state', 'running')
+    expect(await glow(graphNode(win, 'Чтение буфера'))).toBe('agent-breathe')
+    await expect(layer(win).locator('.agent-edge.is-live')).toHaveCount(2)
+  } finally {
+    await app.close()
+  }
+})
+
+test('прошлый разговор с подагентом Explore (фикстура resumedSession) — карточка на доске и строка в таймлайне', async () => {
   const configDir = mkdtempSync(join(tmpdir(), 'qclod-config-'))
   const sessionId = '0f0e0d0c-0b0a-4908-8706-050403020100'
   const session = resumedSession(sessionId, process.cwd())
@@ -232,10 +401,13 @@ test('прошлый разговор с подагентом Explore (фикс�
     await expect(win.locator('[data-testid="ribbon"]:visible')).toContainText('смотрю', { timeout: 15000 })
 
     await openAgents(win).click()
-    const explore = node(win, 'Explore')
+    const explore = node(win, 'Обзор вставки')
     await expect(explore).toHaveCount(1)
     await expect(explore).toContainText('Обзор вставки')
-    await expect(explore).toContainText('готов')
+    await expect(explore).toHaveAttribute('data-state', 'done')
+    await expect(group(win, 'done')).toContainText('Готовы')
+    await expect(layer(win).locator('[data-testid="agents-count"]')).toHaveText(/^Готово 2 из 4 · ошибка 1 · остановлены 1/)
+    await expect(group(win, 'problem').locator('[data-testid="agent-card"]')).toHaveCount(2)
 
     await layer(win).locator('[data-testid="agents-view-timeline"]').click()
     const row = layer(win).locator('[data-testid="agent-row"]').filter({ hasText: 'Обзор вставки' })
@@ -249,19 +421,25 @@ test('прошлый разговор с подагентом Explore (фикс�
   }
 })
 
-test('emulateMedia reducedMotion: reduce — у узла animation-name none', async () => {
-  const { app, win } = await launchQclod({ script: { steps: THREE } })
+test('emulateMedia reducedMotion: reduce — у карточки и узла animation-name none', async () => {
+  const { app, win } = await launchQclod({ script: { steps: NESTED } })
   try {
     await win.emulateMedia({ reducedMotion: 'reduce' })
-    await expect(openAgents(win)).toHaveText('Агенты (1)', { timeout: 15000 })
+    await expect(openAgents(win)).toHaveText('Агенты (2)', { timeout: 15000 })
     await openAgents(win).click()
-    const running = node(win, 'Правка onPaste')
+    const running = node(win, 'Чтение буфера')
     await expect(running).toHaveAttribute('data-state', 'running')
     expect(await glow(running)).toBe('none')
-    const edge = layer(win).locator('.agent-edge.is-live')
-    expect(await edge.evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
     // The meaning is still there in words.
-    await expect(running).toContainText('работает')
+    await expect(group(win, 'running')).toContainText('Работают')
+    await expect(running).toContainText('сейчас:')
+
+    await layer(win).locator('[data-testid="agents-view-graph"]').click()
+    const box = graphNode(win, 'Чтение буфера')
+    expect(await glow(box)).toBe('none')
+    const edge = layer(win).locator('.agent-edge.is-live').first()
+    expect(await edge.evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
+    await expect(box).toContainText('работает')
   } finally {
     await app.close()
   }
@@ -313,5 +491,74 @@ test('диспетчер задач: фоновый агент и фоновая
     await expect(view).toContainText('фон')
   } finally {
     await app.close()
+  }
+})
+
+/**
+ * The owner's look at the board: `QCLOD_SHOT=1 QCLOD_SHOT_DIR=<dir> npx playwright test agents -g снимки`.
+ */
+test.describe('снимки доски для владельца', () => {
+  test.skip(process.env['QCLOD_SHOT'] !== '1', 'снимки делаются только по QCLOD_SHOT=1')
+
+  const TASKS = [
+    'Обзор модулей вставки',
+    'Проверка типов во всём проекте',
+    'Сборка renderer и main',
+    'Поиск мест, где читается буфер обмена, и сводка по ним с примерами',
+    'Прогон юнит-тестов',
+    'Разбор логов последнего запуска',
+    'Проверка доступности кнопок',
+    'Сверка текстов интерфейса',
+    'Поиск дублей обработчиков',
+    'Проверка зависимостей',
+    'Замер времени запуска',
+    'Обзор стилей панели',
+    'Сводка по истории изменений',
+    'Проверка горячих клавиш',
+    'Чтение настроек пользователя'
+  ]
+  /** n background agents: every third works, one fails, the rest are done. */
+  const many = (n: number): object[] => [
+    ...TASKS.slice(0, n).map((name, i) => ({
+      kind: 'backgroundAgent',
+      name,
+      agentType: i % 2 === 0 ? 'Explore' : 'general-purpose',
+      agentId: `a00000000000000${(i + 16).toString(16)}`,
+      pauseMs: 80,
+      progress: [{ summary: i % 3 === 0 ? `Читает src/модуль-${i}.ts` : undefined, tokens: 4000 + i * 900, toolUses: 2 + i, durationMs: 3000 + i * 500, lastTool: 'Read' }],
+      finish:
+        i % 3 === 0
+          ? null
+          : i === 4
+            ? { status: 'failed', summary: 'Тесты не запустились: нет vitest.config', tokens: 3000, toolUses: 2, durationMs: 4000 }
+            : { status: 'completed', summary: `Готово: ${name.toLowerCase()} — без замечаний.`, tokens: 9000 + i * 1300, toolUses: 4 + i, durationMs: 12000 + i * 2100 }
+    })),
+    { kind: 'text', text: 'Запустил агентов.' }
+  ]
+
+  for (const [n, size, name] of [
+    [7, { width: 1180, height: 760 }, 'board-7'],
+    [15, { width: 1180, height: 760 }, 'board-15'],
+    [15, { width: 800, height: 760 }, 'board-15-narrow']
+  ] as const) {
+    test(`снимки: ${name}`, async () => {
+      const { app, win } = await launchQclod({ script: { steps: many(n) }, size })
+      try {
+        await expect(win.locator('[data-testid="ribbon"]:visible')).toContainText('Запустил агентов.', { timeout: 20000 })
+        await openAgents(win).click()
+        await expect(nodes(win)).toHaveCount(n)
+        await expect(group(win, 'problem')).toHaveCount(1, { timeout: 15000 })
+        await expect(group(win, 'running').locator('[data-testid="agent-card"]')).toHaveCount(Math.ceil(n / 3))
+        await win.waitForTimeout(400)
+        await shot(win, name)
+        await nodes(win).first().focus()
+        await win.keyboard.press('ArrowDown')
+        await shot(win, `${name}-focus`)
+        await nodes(win).last().scrollIntoViewIfNeeded()
+        await shot(win, `${name}-end`)
+      } finally {
+        await app.close()
+      }
+    })
   }
 })

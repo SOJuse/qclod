@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest'
 import type { CostRates, RibbonItem } from '../../src/shared/types'
 import { AgentsLayer } from '../../src/renderer/components/agents/AgentsLayer'
 import { AgentTimeline } from '../../src/renderer/components/agents/AgentTimeline'
+import { AgentGraph } from '../../src/renderer/components/agents/AgentGraph'
 import { agentNodes } from '../../src/renderer/agents/agentModel'
 
 type Sub = Extract<RibbonItem, { kind: 'subagent' }>
@@ -26,20 +27,12 @@ const count = (html: string, needle: string): number => html.split(needle).lengt
 /** Every button carries a hint, as everywhere in the app (keyboard.spec: «у каждой видимой кнопки есть подсказка»). */
 const untitled = (html: string): string[] => (html.match(/<button[^>]*>/g) ?? []).filter((tag) => !/ title="[^"]+"/.test(tag))
 
-describe('AgentsLayer', () => {
-  test('у каждой кнопки есть подсказка', () => {
-    expect(untitled(render([sub('a', { state: 'running', startedAt: Date.now() - 3000 }), sub('b')]))).toEqual([])
-  })
+const renderGraph = (items: RibbonItem[], costRates: CostRates | null = rates): string =>
+  renderToStaticMarkup(createElement(AgentGraph, { nodes: agentNodes(items), now: Date.now(), costRates, onOpen: () => undefined }))
 
-  test('пустой слой — «В этом чате ещё не было сабагентов» с подсказкой', () => {
-    const html = render([{ kind: 'agentText', id: 'x', text: 'привет', streaming: false }])
-    expect(html).toContain('В этом чате ещё не было сабагентов')
-    expect(html).toContain('Они появятся здесь, когда главный агент их запустит.')
-    expect(html).not.toContain('data-testid="agent-node"')
-  })
-
+describe('AgentGraph', () => {
   test('три узла: «Главный агент», три agent-node, is-running, «фон», «запуск 2»', () => {
-    const html = render([
+    const html = renderGraph([
       sub('a', { state: 'running', startedAt: Date.now() - 3000 }),
       sub('b', { background: true }),
       sub('c', { runs: 2 })
@@ -51,18 +44,11 @@ describe('AgentsLayer', () => {
     expect(html).toContain('фон')
     expect(html).toContain('запуск 2')
     expect(html).not.toContain('запуск 1')
-  })
-
-  test('шапка: счётчик и переключатель «Граф» / «Таймлайн»', () => {
-    const html = render([sub('a', { state: 'running' }), sub('b')])
-    expect(html).toContain('работают: 1 · всего: 2')
-    expect(html).toContain('role="tablist"')
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Граф</)
-    expect(html).toContain('Таймлайн')
+    expect(untitled(html)).toEqual([])
   })
 
   test('title узла: тип, токены, ≈ $, вызовы', () => {
-    const html = render([sub('a', { tokens: 42_100, toolCalls: 3, model: 'claude-haiku-5-5' })])
+    const html = renderGraph([sub('a', { tokens: 42_100, toolCalls: 3, model: 'claude-haiku-5-5' })])
     const title = /data-testid="agent-node"[^>]*title="([^"]*)"|title="([^"]*)"[^>]*data-testid="agent-node"/.exec(html)
     const text = title?.[1] ?? title?.[2] ?? ''
     expect(text).toContain('Explore')
@@ -72,16 +58,87 @@ describe('AgentsLayer', () => {
   })
 
   test('связи: у работающего ребёнка — is-live', () => {
-    const html = render([sub('a', { state: 'running' }), sub('b')])
+    const html = renderGraph([sub('a', { state: 'running' }), sub('b')])
     expect(count(html, 'agent-edge is-live')).toBe(1)
     expect(count(html, 'class="agent-edge"')).toBe(1)
   })
 
   test('в узле — задача, слово состояния и время', () => {
-    const html = render([sub('a', { durationMs: 4200 })])
+    const html = renderGraph([sub('a', { durationMs: 4200 })])
     expect(html).toContain('задача a')
     expect(html).toContain('готов')
     expect(html).toContain('4,2 с')
+  })
+})
+
+describe('AgentsLayer: доска', () => {
+  test('у каждой кнопки есть подсказка', () => {
+    expect(untitled(render([sub('a', { state: 'running', startedAt: Date.now() - 3000 }), sub('b')]))).toEqual([])
+  })
+
+  test('пустой слой — «В этом чате ещё не было сабагентов» с подсказкой', () => {
+    const html = render([{ kind: 'agentText', id: 'x', text: 'привет', streaming: false }])
+    expect(html).toContain('В этом чате ещё не было сабагентов')
+    expect(html).toContain('Они появятся здесь, когда главный агент их запустит.')
+    expect(html).not.toContain('data-testid="agent-card"')
+  })
+
+  test('по умолчанию — доска; без вложенности вкладки «Граф» нет', () => {
+    const html = render([sub('a', { state: 'running' }), sub('b')])
+    expect(html).toContain('data-testid="agent-board"')
+    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Доска</)
+    expect(html).toContain('>Таймлайн<')
+    expect(html).not.toContain('>Граф<')
+  })
+
+  test('шапка: прогресс «Готово 3 из 7 · работают 2 · ошибка 1 · ≈ $ · время» и полоса', () => {
+    const t = Date.now() - 4 * 60_000
+    const html = render([
+      sub('a', { state: 'running', startedAt: t }),
+      sub('b', { state: 'running', startedAt: t }),
+      sub('c', { startedAt: t, endedAt: t + 1000, tokens: 10_000, model: 'claude-haiku-5-5' }),
+      sub('d', { startedAt: t, endedAt: t + 1000 }),
+      sub('e', { startedAt: t, endedAt: t + 1000 }),
+      sub('f', { state: 'failed', startedAt: t, endedAt: t + 1000 }),
+      sub('g', { state: 'stopped' })
+    ])
+    expect(html).toContain('Готово 3 из 7 · работают 2 · ошибка 1 · остановлены 1 · ≈ $0.0100 · 4 мин')
+    expect(html).toContain('role="progressbar"')
+    expect(html).toContain('aria-valuenow="3"')
+    expect(html).toContain('aria-valuemax="7"')
+  })
+
+  test('группы по статусу, пустые скрыты; в карточке — «сейчас:», итог, «из …», токены, кнопки с именем агента', () => {
+    const items: RibbonItem[] = [
+      sub('a', { state: 'running', startedAt: Date.now() - 3000, tokens: 1200 }),
+      {
+        kind: 'tool',
+        id: 't1',
+        parentId: 'a',
+        toolUseId: 'tu-t1',
+        name: 'Read',
+        target: 'src/paste.ts',
+        summary: '',
+        detail: '',
+        state: 'done'
+      },
+      sub('b', { report: '## Итог\nВставка падает в onPaste.' }),
+      sub('c', { parentId: 'a', background: true })
+    ]
+    const html = render(items)
+    expect(count(html, 'data-testid="agents-group"')).toBe(2)
+    expect(html).toContain('data-group="running"')
+    expect(html).toContain('data-group="done"')
+    expect(html).not.toContain('data-group="problem"')
+    expect(html).toContain('сейчас: Read src/paste.ts')
+    expect(html).toContain('>Итог<')
+    expect(html).toContain('из Explore')
+    expect(html).toContain('1,2k токенов')
+    expect(html).toContain('aria-label="Остановить агента Explore «задача a»"')
+    expect(html).toContain('aria-label="Лента агента Explore «задача b»"')
+    // «Стоп» only at the working one.
+    expect(count(html, 'data-testid="agent-card-stop"')).toBe(1)
+    expect(count(html, 'data-testid="agent-card-open"')).toBe(3)
   })
 })
 

@@ -28,18 +28,20 @@ describe('useAppStore: слой «Агенты»', () => {
     expect(useAppStore.getState().layerByTab['u']).toEqual({ kind: 'agents', agentId: 'c' })
   })
 
-  test('agentsView по умолчанию graph; setAgentsView меняет', () => {
-    expect(useAppStore.getState().agentsView).toBe('graph')
+  test('agentsView по умолчанию board; setAgentsView меняет', () => {
+    expect(useAppStore.getState().agentsView).toBe('board')
     useAppStore.getState().setAgentsView('timeline')
     expect(useAppStore.getState().agentsView).toBe('timeline')
   })
 
-  test('agentsView переживает uiPersist (sessionStorage), graph не пишется', () => {
+  test('agentsView переживает uiPersist (sessionStorage), board не пишется', () => {
     const state = { draftByTab: {}, attachmentsByTab: {}, agentsView: 'timeline' as const }
     const text = serializeUi(state)
     expect(loadUi({ getItem: () => text }).agentsView).toBe('timeline')
+    const board = serializeUi({ ...state, agentsView: 'board' })
+    expect(JSON.parse(board)).toEqual({ draftByTab: {}, attachmentsByTab: {} })
     const graph = serializeUi({ ...state, agentsView: 'graph' })
-    expect(JSON.parse(graph)).toEqual({ draftByTab: {}, attachmentsByTab: {} })
+    expect(loadUi({ getItem: () => graph }).agentsView).toBe('graph')
     expect(loadUi({ getItem: () => JSON.stringify({ agentsView: 'что-то' }) }).agentsView).toBeUndefined()
   })
 

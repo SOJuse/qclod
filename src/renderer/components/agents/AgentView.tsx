@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { ArrowLeft, CircleStop } from 'lucide-react'
-import type { CostRates, RibbonItem, SubagentItem, SubagentStopResult } from '../../../shared/types'
+import type { CostRates, RibbonItem, SubagentItem } from '../../../shared/types'
 import { agentNodes, type AgentNode } from '../../agents/agentModel'
 import { subRibbon } from '../../agents/subRibbon'
 import { cardAnswers } from '../../chat/cardAnswers'
@@ -10,13 +10,7 @@ import { Ribbon } from '../Ribbon'
 import { STATE_ICON } from '../SubagentCard'
 import { agentDetails, stateWithTime } from './AgentNodeView'
 import { useNow } from '../../agents/useNow'
-
-/** Why «Остановить» did not stop it. 'stopping' and 'not-running' need no words: the card follows. */
-export const STOP_REFUSAL: Partial<Record<SubagentStopResult, string>> = {
-  failed: 'Не удалось остановить',
-  unsupported: 'Этот Claude Code не умеет останавливать такого агента',
-  'not-started': 'Агент ещё запускается — подождите секунду'
-}
+import { useStopAgent } from '../../agents/useStopAgent'
 
 interface Props {
   tabId: string
@@ -41,37 +35,12 @@ export function AgentView({ tabId, card, items, costRates, onBack }: Props): JSX
   const now = useNow(running)
   const cwd = useAppStore((s) => s.tabs.find((t) => t.id === tabId)?.cwd ?? '')
   const answers = useMemo(() => cardAnswers(tabId), [tabId])
-  const [stopping, setStopping] = useState(false)
-  const [stopError, setStopError] = useState<string | null>(null)
+  const { stopping, error: stopError, stop } = useStopAgent(tabId, card.id, running)
   const Icon = STATE_ICON[card.state]
   const back = useRef<HTMLButtonElement | null>(null)
 
   // The node that opened it is gone with the graph: the focus starts on the way back.
   useEffect(() => back.current?.focus(), [card.id])
-
-  // «Останавливаю…» lasts until the card itself stops running (or another card is shown).
-  useEffect(() => {
-    setStopping(false)
-    setStopError(null)
-  }, [card.id, running])
-
-  async function stop(): Promise<void> {
-    if (stopping) return
-    setStopping(true)
-    setStopError(null)
-    let result: SubagentStopResult
-    try {
-      result = await window.qclod.stopSubagent(tabId, card.id)
-    } catch {
-      result = 'failed'
-    }
-    // 'stopping': the CLI's frame will end the card; 'not-running': the card is about to follow.
-    const refusal = STOP_REFUSAL[result]
-    if (refusal) {
-      setStopping(false)
-      setStopError(refusal)
-    }
-  }
 
   const details = node ? agentDetails(node, costRates, true) : []
   return (

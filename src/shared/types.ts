@@ -691,6 +691,12 @@ export interface StatusEvent {
   error?: string
   /** The agent was working and has stopped — the only state worth a chime. */
   finished?: boolean
+  /**
+   * What a notification quotes and whether it is due: the first line of the
+   * answer or of the open card, and `auto` when Qclod's own «продолжай» began
+   * the turn. `key` is the turn or card, so one gets one notification.
+   */
+  attention?: { key: string; line: string; auto?: true }
 }
 
 /**

@@ -38,6 +38,7 @@ import { autoAnswerTimer, toAutoAnswerView } from '../chat/autoAnswer'
 import { StateView } from '../ui/StateView'
 import { nextOverride, panelMode, panelToggle, type PanelOverride } from '../app/panelVisibility'
 import { restartChat } from '../app/restartChat'
+import { canReload, reloadSession, requestReload, useReloadAsk } from '../app/reloadSession'
 import { ChatHeader } from './ChatHeader'
 import { PaneLayer } from './PaneLayer'
 import { AgentsLayer } from './agents/AgentsLayer'
@@ -310,6 +311,7 @@ export function ChatPane({
   }, [])
 
   const items = ribbonByTab[tabId]
+  const reloadAskTab = useReloadAsk((s) => s.tabId)
   const layer = useAppStore((s) => s.layerByTab[tabId] ?? null)
   const layerSource: FileSource = tab?.server ? { kind: 'remote', hostId: tab.server.hostId } : { kind: 'local' }
   const git = useGitStatus(tabId)
@@ -443,6 +445,12 @@ export function ChatPane({
           onTogglePanel={togglePanel}
           {...(split && onUnsplit ? { onUnsplit } : {})}
           onOpenAgents={() => useAppStore.getState().openAgents(tabId)}
+          {...(canReload(tab) ? { onReload: () => requestReload(tabId) } : {})}
+          reloadAsk={
+            reloadAskTab === tabId
+              ? { onConfirm: () => void reloadSession(tabId), onCancel: () => useReloadAsk.getState().set(null) }
+              : null
+          }
           agentsCount={agentsCount}
           server={server}
           {...(server ? { onReconnect: () => void window.qclod.connectServer(server.id).catch(() => undefined) } : {})}

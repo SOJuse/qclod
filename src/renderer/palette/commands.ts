@@ -23,7 +23,10 @@ export const commandsProvider: PaletteProvider = {
   items(query, ctx) {
     // «Сохранить черновик как шаблон» has nothing to save without a draft.
     const actions = APP_ACTIONS.filter(
-      (a) => a.id !== 'actions' && (a.id !== 'saveDraftAsTemplate' || ctx.hasDraft === true)
+      (a) =>
+        a.id !== 'actions' &&
+        (a.id !== 'saveDraftAsTemplate' || ctx.hasDraft === true) &&
+        (a.id !== 'restart' || ctx.serverChat !== true)
     ).map(
       (action): { row: PaletteItem; name?: string } => ({
         row: {

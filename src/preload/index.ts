@@ -89,6 +89,8 @@ const api = {
     ipcRenderer.invoke(CHANNELS.tabsUpdate, id, patch),
   restartTab: (id: TabId): Promise<void> => ipcRenderer.invoke(CHANNELS.tabsRestart, id),
   retryTab: (id: TabId): Promise<void> => ipcRenderer.invoke(CHANNELS.tabsRetry, id),
+  /** «Перезапустить сессию»: the same conversation in a new Claude Code process; false when nothing restarted. */
+  reloadTab: (id: TabId): Promise<boolean> => ipcRenderer.invoke(CHANNELS.tabsReload, id),
 
   /** False when the tab could not take the message: it goes back to the input line. */
   send: (id: TabId, input: UserInput): Promise<boolean> =>

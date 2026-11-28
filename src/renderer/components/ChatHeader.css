@@ -108,3 +108,18 @@
     display: none;
   }
 }
+
+/* «Перезапустить сессию» while the agent works: the question and its two answers, in the line. */
+.chat-header-ask {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text);
+}
+
+.chat-header-ask > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

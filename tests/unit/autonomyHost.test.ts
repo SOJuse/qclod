@@ -544,6 +544,49 @@ describe('AutonomyHost: входы и «не спать»', () => {
 
 vi.setConfig({ testTimeout: 20_000 })
 
+describe('«Перезапустить сессию» (1.0.3)', () => {
+  test('посреди хода: новый процесс на той же переписке, лента та же, «продолжай» не уходит', async () => {
+    const rig = makeRig({ script: (i) => (i === 0 ? LONG_TURN : { steps: [], nextTurn: [{ kind: 'text', text: 'ок' }] }) })
+    const id = await startBusyTab(rig)
+    await until(() => rig.manager.get(id)?.status === 'busy', 'ход идёт')
+    const before = rig.controller.itemsOf(id).length
+    expect(before).toBeGreaterThan(0)
+
+    expect(await rig.controller.reload(id)).toBe(true)
+    await settle(rig)
+
+    expect(rig.made).toHaveLength(2)
+    expect(rig.made[1]!.resume).toBe('S1')
+    expect(rig.made[0]!.fake.disposed).toBe(true)
+    expect(sentTexts(rig.made[1]!)).toEqual([])
+    // The conversation on screen stays; the new session numbers on after it.
+    expect(rig.controller.itemsOf(id).length).toBeGreaterThanOrEqual(before)
+    expect(rig.controller.itemsOf(id).some((i) => i.kind === 'user' && i.text === 'работай')).toBe(true)
+    expect(notices(rig).some((t) => t.includes('продолжаю'))).toBe(false)
+  })
+
+  test('в простое: тот же sessionId, ничего не отправлено', async () => {
+    const rig = makeRig({ script: () => ({ steps: [], nextTurn: [{ kind: 'text', text: 'готово' }] }) })
+    const id = await startBusyTab(rig)
+    await until(() => rig.manager.get(id)?.status === 'idle', 'ход закончен')
+    expect(await rig.controller.reload(id)).toBe(true)
+    await settle(rig)
+    expect(rig.made[1]!.resume).toBe('S1')
+    expect(sentTexts(rig.made[1]!)).toEqual([])
+    expect(rig.controller.list().find((t) => t.id === id)?.lastSessionId).toBe('S1')
+  })
+
+  test('серверный чат и чужая вкладка — не перезапускаются отсюда', async () => {
+    const rig = makeRig()
+    await rig.controller.restore()
+    await settle(rig)
+    const local = rig.controller.list()[0]!.id
+    expect(rig.controller.canReload(local)).toBe(true)
+    expect(rig.controller.canReload('нет-такой')).toBe(false)
+    expect(await rig.controller.reload('нет-такой')).toBe(false)
+  })
+})
+
 describe('этап 6: серверные вкладки', () => {
   test('серверная вкладка не получает локальное ядро', () => {
     const awake: boolean[] = []

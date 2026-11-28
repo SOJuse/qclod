@@ -6,6 +6,7 @@ import { PaneLayer } from '../../src/renderer/components/PaneLayer'
 import { AgentsLayer } from '../../src/renderer/components/agents/AgentsLayer'
 import { AgentView } from '../../src/renderer/components/agents/AgentView'
 import { BackgroundTasks } from '../../src/renderer/components/BackgroundTasks'
+import { useAppStore } from '../../src/renderer/state/useAppStore'
 import type { BackgroundTask, RibbonItem, SubagentStopResult } from '../../src/shared/types'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -43,6 +44,7 @@ afterEach(() => {
   act(() => root.unmount())
   host.remove()
   vi.restoreAllMocks()
+  useAppStore.getState().setAgentsView('board')
   delete (window as { qclod?: unknown }).qclod
 })
 
@@ -195,16 +197,25 @@ describe('AgentsLayer: прокрутка к работающему', () => {
       calls.push({ el: this, opts })
     })
     const items: RibbonItem[] = Array.from({ length: 15 }, (_, i) =>
-      sub({ id: `n${i}`, toolUseId: `tu${i}`, state: i === 9 ? 'running' : 'done', startedAt: Date.now() - (15 - i) * 1000 })
+      sub({
+        id: `n${i}`,
+        toolUseId: `tu${i}`,
+        state: i === 9 ? 'running' : 'done',
+        startedAt: Date.now() - (15 - i) * 1000,
+        // One nested agent: the graph is offered too.
+        ...(i === 10 ? { parentId: 'n9' } : {})
+      })
     )
     act(() => root.render(createElement(AgentsLayer, { tabId: 't', items, costRates: null })))
     expect(calls.at(-1)?.el.getAttribute('data-node-id')).toBe('n9')
+    expect(calls.at(-1)?.el.getAttribute('data-testid')).toBe('agent-card')
     expect(calls.at(-1)?.opts).toMatchObject({ block: 'center' })
 
     act(() => q('[data-testid="agents-view-timeline"]').click())
     expect(calls.at(-1)?.el.getAttribute('data-node-id')).toBe('n9')
     expect(calls.at(-1)?.el.getAttribute('data-testid')).toBe('agent-row')
     act(() => q('[data-testid="agents-view-graph"]').click())
+    expect(calls.at(-1)?.el.getAttribute('data-testid')).toBe('agent-node')
 
     // A tick of the clock or a new step does not pull the view back.
     const before = calls.length

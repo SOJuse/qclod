@@ -27,6 +27,10 @@ export interface AgentNode {
    * after a while, if at all (05b, «Что не совпало» 2).
    */
   summary: string
+  /** What it wrote back when it finished (the board shows its first line). */
+  report?: string
+  /** AgentInput.name — the address it was given, if any. */
+  label?: string
   runs: number
 }
 
@@ -91,6 +95,8 @@ function toNode(item: SubagentItem, parentId: string | null, depth: number): Age
     ...(item.toolCalls !== undefined ? { toolCalls: item.toolCalls } : {}),
     ...(item.model !== undefined ? { model: item.model } : {}),
     summary: item.summary || (running ? (item.lastTool ?? '') : ''),
+    ...(item.report ? { report: item.report } : {}),
+    ...(item.label ? { label: item.label } : {}),
     runs: item.runs ?? 1
   }
 }

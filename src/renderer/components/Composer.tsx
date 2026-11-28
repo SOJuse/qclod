@@ -317,10 +317,16 @@ export function Composer({
 
   // Switching tabs, or closing something that stole focus, puts the cursor
   // back where the work happens.
+  const mounted = useRef(false)
   useEffect(() => {
+    const first = !mounted.current
+    mounted.current = true
     // A second pane must never take focus by itself: the focused pane would
     // hand it straight back, and the two would trade it forever.
     if (!autoFocus) return
+    // Back from a subagent's ribbon the input comes back under the agents
+    // layer, which has already given the focus to that agent's card: it stays there.
+    if (first && document.activeElement?.closest('.pane-layer')) return
     field.current?.focus()
   }, [tabId, focusToken, autoFocus])
 

@@ -110,3 +110,60 @@ describe('splitLineSuffix', () => {
     expect(splitLineSuffix('C:\\a.ts')).toEqual({ path: 'C:\\a.ts' })
   })
 })
+
+describe('findPathCandidates: виды путей в тексте агента (1.0.3)', () => {
+  const one = (text: string) => findPathCandidates(text).map(({ text: t, path, line, column }) => ({ t, path, line, column }))
+
+  test('в `обратных кавычках`, с пробелами', () => {
+    expect(one('открой `docs/мои заметки/план.md`')).toEqual([
+      { t: 'docs/мои заметки/план.md', path: 'docs/мои заметки/план.md', line: undefined, column: undefined }
+    ])
+  })
+
+  test('markdown-ссылка [текст](путь) и [текст](<путь с пробелами>)', () => {
+    expect(one('см. [план](docs/план.md) и [заметки](<мои заметки/a.md>)').map((c) => c.path)).toEqual([
+      'docs/план.md',
+      'мои заметки/a.md'
+    ])
+    // The words of the link are not a path; an http address is not a file.
+    expect(one('[README.md](https://example.com/README.md)')).toEqual([{ t: 'README.md', path: 'README.md', line: undefined, column: undefined }])
+  })
+
+  test('путь:строка:колонка и путь:строка', () => {
+    expect(one('ошибка в src/a.ts:12:5, см. b.py:3')).toEqual([
+      { t: 'src/a.ts:12:5', path: 'src/a.ts', line: 12, column: 5 },
+      { t: 'b.py:3', path: 'b.py', line: 3, column: undefined }
+    ])
+  })
+
+  test('путь#L10, #L10C2 и диапазон #L10-L20', () => {
+    expect(one('src/a.ts#L10 и src/b.ts#L4C2 и c.md#L10-L20')).toEqual([
+      { t: 'src/a.ts#L10', path: 'src/a.ts', line: 10, column: undefined },
+      { t: 'src/b.ts#L4C2', path: 'src/b.ts', line: 4, column: 2 },
+      { t: 'c.md#L10-L20', path: 'c.md', line: 10, column: undefined }
+    ])
+  })
+
+  test('путь с пробелами в кавычках: "…", «…», и в одинарных — только если похоже на путь', () => {
+    expect(one('файл "C:\\Мои проекты\\план 1.md" готов').map((c) => c.path)).toEqual(['C:\\Мои проекты\\план 1.md'])
+    expect(one('создал «./мои заметки/план.md»').map((c) => c.path)).toEqual(['./мои заметки/план.md'])
+    expect(one("лежит в './мои заметки/a.md'").map((c) => c.path)).toEqual(['./мои заметки/a.md'])
+    // Quotes around words are not a path, and an apostrophe is no quote.
+    expect(one('он сказал "сделай это" и it\'s done')).toEqual([])
+  })
+
+  test('относительные ./ и ../', () => {
+    expect(one('./src/a.ts и ../other/b.md').map((c) => c.path)).toEqual(['./src/a.ts', '../other/b.md'])
+  })
+
+  test('Windows C:\… и C:/…', () => {
+    expect(one('C:\\work\\a.ts:3 и C:/work/b.md#L2').map((c) => [c.path, c.line])).toEqual([
+      ['C:\\work\\a.ts', 3],
+      ['C:/work/b.md', 2]
+    ])
+  })
+
+  test('~/… и ~\…', () => {
+    expect(one('см. ~/notes/план.md и ~\\docs\\a.txt').map((c) => c.path)).toEqual(['~/notes/план.md', '~\\docs\\a.txt'])
+  })
+})

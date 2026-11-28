@@ -275,3 +275,21 @@ li.md-task {
 .md-table tbody tr:hover {
   background: var(--hover-fill);
 }
+
+/* 1.0.3: pictures of a document in the viewer, and a link whose file is not there. */
+.md-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: var(--space-2) 0;
+  border-radius: var(--radius-sm);
+}
+
+.md-image-alt,
+.md-link-text {
+  color: var(--text-dim);
+}
+
+.md-image-alt {
+  font-style: italic;
+}

@@ -1,4 +1,4 @@
-// 1.0.1: vpn — the hysteria2:// share link and the client config made of it.
+// 1.0.1: vpn — the hysteria2:// share link; 1.0.3: the sing-box config made of it.
 
 export interface Hy2Link {
   auth: string
@@ -107,28 +107,62 @@ export function parseHy2Link(input: string): Hy2Link {
   }
 }
 
-/** The `server:` of the official client: port hopping is a port list in the address. */
-export function serverAddress(link: Hy2Link): string {
-  const h = link.host.includes(':') ? `[${link.host}]` : link.host
-  if (!link.hop) return `${h}:${link.port}`
-  const parts = link.hop.split(',')
-  const ports = parts.includes(String(link.port)) ? parts : [String(link.port), ...parts]
-  return `${h}:${ports.join(',')}`
+
+/** sing-box's `server_ports`: "20000-40000,8444" → ["20000:40000", "8444:8444"] (a single port is a range too). */
+export function serverPorts(hop: string): string[] {
+  return hop.split(',').map((p) => {
+    const [a, b] = p.split('-')
+    return `${a}:${b ?? a}`
+  })
 }
 
-/** The client config (JSON; the client reads it by its extension). */
-export function clientConfig(link: Hy2Link, ports: { socks: number; http: number }): Record<string, unknown> {
+/** The local listeners: Claude Code's own (random), and the one for other apps (fixed, Telegram and the PAC). */
+export interface LocalPorts {
+  /** For other apps: Telegram's SOCKS5, the system PAC. Kept across runs. */
+  socks: number
+  /** Claude Code's alone (HTTPS_PROXY), new each run. */
+  http: number
+}
+
+export const OUTBOUND_TAG = 'tunnel'
+
+/**
+ * The sing-box config (given on its stdin, never written to disk).
+ * Two `mixed` inbounds (HTTP and SOCKS5 on one port) on 127.0.0.1 only, one
+ * hysteria2 outbound, no TUN. `auto_detect_interface` binds the tunnel's own
+ * UDP to the default physical NIC — on Windows sing-box skips virtual adapters
+ * (Wintun/WireGuard-type TUNs of other VPNs) when it picks it — so the tunnel
+ * goes beside another VPN rather than inside it; the server's name is resolved
+ * by the system resolver (`local`) dialed the same way.
+ */
+export function singBoxConfig(link: Hy2Link, ports: LocalPorts): Record<string, unknown> {
+  const tls: Record<string, unknown> = { enabled: true, insecure: link.insecure }
+  if (link.sni) tls['server_name'] = link.sni
   return {
-    server: serverAddress(link),
-    auth: link.auth,
-    tls: {
-      ...(link.sni ? { sni: link.sni } : {}),
-      insecure: link.insecure,
-      ...(link.pinSHA256 ? { pinSHA256: link.pinSHA256 } : {})
-    },
-    ...(link.obfs ? { obfs: { type: 'salamander', salamander: { password: link.obfs.password } } } : {}),
-    ...(link.hop ? { transport: { udp: { hopInterval: '30s' } } } : {}),
-    socks5: { listen: `127.0.0.1:${ports.socks}` },
-    http: { listen: `127.0.0.1:${ports.http}` }
+    log: { level: 'info', timestamp: false },
+    dns: { servers: [{ type: 'local', tag: 'local' }] },
+    inbounds: [
+      { type: 'mixed', tag: 'claude', listen: '127.0.0.1', listen_port: ports.http },
+      { type: 'mixed', tag: 'apps', listen: '127.0.0.1', listen_port: ports.socks }
+    ],
+    outbounds: [
+      {
+        type: 'hysteria2',
+        tag: OUTBOUND_TAG,
+        server: link.host,
+        server_port: link.port,
+        ...(link.hop ? { server_ports: serverPorts(link.hop), hop_interval: '30s' } : {}),
+        password: link.auth,
+        ...(link.obfs ? { obfs: { type: 'salamander', password: link.obfs.password } } : {}),
+        tls,
+        domain_resolver: 'local'
+      }
+    ],
+    route: { auto_detect_interface: true, final: OUTBOUND_TAG, default_domain_resolver: 'local' }
   }
+}
+
+/** The link's secrets, to scrub from anything shown or kept (the journal). */
+export function linkSecrets(link: Hy2Link): string[] {
+  return [link.auth, link.obfs?.password ?? ''].filter((s) => s.length >= 3)
 }

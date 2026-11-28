@@ -166,22 +166,6 @@ li.md-task {
   color: var(--text-faint);
 }
 
-.md-copy {
-  border: none;
-  background: transparent;
-  color: var(--text-faint);
-  font: inherit;
-  font-size: var(--text-xs);
-  cursor: pointer;
-  padding: 1px 4px;
-  border-radius: var(--radius-sm);
-}
-
-.md-copy:hover {
-  color: var(--text);
-  background: var(--border);
-}
-
 .md-pre {
   margin: 0;
   padding: 10px 12px;

@@ -19,6 +19,7 @@ export const CHANNELS = Object.freeze({
   tabsUpdate: 'tabs:update',
   tabsRestart: 'tabs:restart',
   tabsRetry: 'tabs:retry',
+  tabsReload: 'tabs:reload',
 
   agentSend: 'agent:send',
   agentInterrupt: 'agent:interrupt',
@@ -197,6 +198,7 @@ export const INVOKE_CHANNELS: readonly ChannelName[] = Object.freeze([
   CHANNELS.tabsUpdate,
   CHANNELS.tabsRestart,
   CHANNELS.tabsRetry,
+  CHANNELS.tabsReload,
   CHANNELS.agentSend,
   CHANNELS.agentInterrupt,
   CHANNELS.agentQueueCancel,

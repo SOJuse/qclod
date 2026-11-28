@@ -182,6 +182,16 @@ describe('Ctrl+K: поиск по всему', () => {
     expect(ctx.run.activateChat).toHaveBeenCalledWith('b')
   })
 
+  test('«Перезапустить сессию» — строка Ctrl+K у локального чата, у серверного её нет (1.0.3)', () => {
+    const local = context()
+    const row = searchPalette('перезапуст', local).find((i) => i.key === 'action:restart')
+    expect(row?.title).toBe('Перезапустить сессию')
+    row!.run()
+    expect(local.run.runAction).toHaveBeenCalledWith('restart')
+    const server = { ...context(), serverChat: true }
+    expect(searchPalette('перезапуст', server).some((i) => i.key === 'action:restart')).toBe(false)
+  })
+
   test('чат ищется по названию и по имени проекта; команда окна запускается', () => {
     const ctx = context()
     expect(searchPalette('вёрст', ctx).filter((i) => i.section === 'chats').map((i) => i.title)).toEqual(['Вёрстка'])

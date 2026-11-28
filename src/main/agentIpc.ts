@@ -188,6 +188,12 @@ export function registerAgentIpc(deps: AgentIpcDeps): void {
     await controller.retry(id)
   })
 
+  ipcMain.handle(CHANNELS.tabsReload, async (_e, id: unknown): Promise<boolean> => {
+    if (!isString(id) || !controller.canReload(id)) return false
+    broker.cancelTab(id)
+    return controller.reload(id)
+  })
+
   // False when the message went nowhere — no live session, and none being
   // swapped in — so the window gives it back to the input line.
   ipcMain.handle(CHANNELS.agentSend, (_e, id: unknown, input: unknown): boolean => {

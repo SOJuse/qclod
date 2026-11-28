@@ -148,7 +148,7 @@ export function DeadStrip({
           </button>
         </>
       ) : (
-        <button type="button" data-testid="composer-restart" title={hint('Запустить сессию заново', 'restart')} onClick={onRestart}>
+        <button type="button" data-testid="composer-restart" title={hint('Запустить сессию заново', 'newSession')} onClick={onRestart}>
           Запустить заново
         </button>
       )}

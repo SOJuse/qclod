@@ -321,8 +321,9 @@ test('перезагрузка окна посреди потока: ни пов
       for (let top = 0; ; top += Math.max(50, el.clientHeight / 2)) {
         el.scrollTop = top
         await frame()
+        // The answer's own text: the row also holds its «Скопировать» button (1.0.3).
         const here = [...el.querySelectorAll('[data-testid="ribbon-agentText"]')].map((node) =>
-          (node as HTMLElement).innerText.trim()
+          ((node.querySelector('.md') ?? node) as HTMLElement).innerText.trim()
         )
         for (const [i, text] of here.entries()) {
           if (here.indexOf(text) !== i) doubled.push(text)

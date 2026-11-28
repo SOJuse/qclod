@@ -1,4 +1,5 @@
-import { Bot, GitBranch, PanelRightClose, PanelRightOpen, SquareTerminal, X } from 'lucide-react'
+import { Bot, GitBranch, PanelRightClose, PanelRightOpen, RotateCw, SquareTerminal, X } from 'lucide-react'
+import { RELOAD_TEXTS } from '../app/reloadSession'
 import type { ServerView, SessionStatus } from '../../shared/types'
 import { ServerBadge, ServerLink } from './servers/ServerBadge'
 import { hint } from '../app/shortcuts'
@@ -40,6 +41,10 @@ interface Props {
   gitState?: 'ok' | 'notRepo' | 'noGit' | 'unavailable'
   /** Why the button is off when `gitState` is `unavailable`. */
   gitHint?: string
+  /** «Перезапустить сессию»; without it (a server chat) there is no button. */
+  onReload?: () => void
+  /** The agent works: the restart waits for a «да» here. */
+  reloadAsk?: { onConfirm: () => void; onCancel: () => void } | null
 }
 
 /** The Git button's hint, by state. */
@@ -80,7 +85,9 @@ export function ChatHeader({
   onOpenGit,
   gitBadge = null,
   gitState = 'ok',
-  gitHint
+  gitHint,
+  onReload,
+  reloadAsk = null
 }: Props): JSX.Element {
   const panelLabel = panelShown ? 'Скрыть панель' : 'Показать панель'
   // A new chat is named after its folder: the name once is enough.
@@ -158,6 +165,29 @@ export function ChatHeader({
               {gitBadge}
             </span>
           )}
+        </button>
+      )}
+      {reloadAsk && (
+        <span className="chat-header-ask" data-testid="reload-ask" role="alertdialog" aria-label={RELOAD_TEXTS.ask}>
+          <span>{RELOAD_TEXTS.ask}</span>
+          <button type="button" className="btn btn-primary btn-sm" data-testid="reload-confirm" onClick={reloadAsk.onConfirm}>
+            {RELOAD_TEXTS.confirm}
+          </button>
+          <button type="button" className="btn btn-sm" data-testid="reload-cancel" onClick={reloadAsk.onCancel}>
+            {RELOAD_TEXTS.cancel}
+          </button>
+        </span>
+      )}
+      {onReload && (
+        <button
+          type="button"
+          className="chat-header-button"
+          data-testid="session-reload"
+          aria-label={RELOAD_TEXTS.label}
+          title={RELOAD_TEXTS.title}
+          onClick={onReload}
+        >
+          <RotateCw size={14} aria-hidden="true" />
         </button>
       )}
       {onUnsplit && (

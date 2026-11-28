@@ -84,6 +84,17 @@ describe('PathResolver', () => {
     expect(resolver.knows('C:\\proj\\src\\нет.ts', 't1')).toBe(false)
   })
 
+  test('~\ и ~/ — домашняя папка; #L10 — строка (1.0.3)', async () => {
+    const home = (await import('node:path')).win32.resolve('/Users/me')
+    const stat = fakeStat([`${home}\\notes.md`, 'C:\\proj\\src\\a.ts'])
+    const resolver = new PathResolver({ stat })
+    expect(await resolver.resolve(CWD, ['~/notes.md#L7', '~\\notes.md', 'src/a.ts#L10C3'], 't1')).toEqual([
+      { raw: '~/notes.md#L7', absPath: `${home}\\notes.md`, isDir: false, line: 7 },
+      { raw: '~\\notes.md', absPath: `${home}\\notes.md`, isDir: false },
+      { raw: 'src/a.ts#L10C3', absPath: 'C:\\proj\\src\\a.ts', isDir: false, line: 10, column: 3 }
+    ])
+  })
+
   test('абсолютный путь с прямыми слешами и папка', async () => {
     const stat = fakeStat([], ['C:\\other\\dir'])
     const resolver = new PathResolver({ stat })

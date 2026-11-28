@@ -24,6 +24,7 @@ import type { LayoutStore } from '../store/layoutStore'
 import { MAX_QUEUED, seedFromTranscript, type AgentSession, type SessionSeed } from '../agent/AgentSession'
 import { EMPTY_PANEL } from '../agent/panelData'
 import { classifyStartFailure, LOGIN_NEEDED_TEXT } from '../agent/startFailure'
+import { attentionFrom } from '../notifications'
 import type { AgentSessionManager } from '../agent/AgentSessionManager'
 
 export interface TabHistory {
@@ -367,6 +368,27 @@ export class TabController {
     // Resent only into the session this retry starts (`replaceSession`).
     // A server chat's agent is let go of and attached again, not stopped.
     await this.replaceSession(id, () => undefined, unsent, this.isServer(id))
+  }
+
+  /**
+   * «Перезапустить сессию»: the tab's Claude Code process is closed and a new
+   * one resumes the same conversation, so MCP servers, plugins and settings
+   * changed meanwhile are read again; the ribbon stays, and what was on the
+   * strip goes to the new process. The person's own act: a turn it cut short
+   * is not carried on with «продолжай» (stage 3), and a limit being waited out
+   * is theirs again. Not for a server chat: its process lives in the relay,
+   * and there is no restart of it from here yet.
+   */
+  async reload(id: TabId): Promise<boolean> {
+    if (!this.canReload(id)) return false
+    this.deps.autonomy?.personActed?.(id)
+    const unsent = this.deps.manager.get(id)?.sentBeforeInit ?? []
+    return this.replaceSession(id, () => undefined, unsent)
+  }
+
+  /** A local chat that is not being swapped already. */
+  canReload(id: TabId): boolean {
+    return this.tabs.some((t) => t.id === id) && !this.isServer(id) && !this.replacing.has(id)
   }
 
   /**
@@ -861,6 +883,8 @@ export class TabController {
       // Only a turn that ran and ended counts as finished.
       if (status === 'idle' && (was === 'busy' || was === 'waiting')) event.finished = true
       if (session.error !== undefined) event.error = session.error
+      const attention = attentionFrom(session.items, status)
+      if (attention) event.attention = attention
       this.deps.onStatus(event)
     })
   }

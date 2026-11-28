@@ -166,22 +166,6 @@ li.md-task {
   color: var(--text-faint);
 }
 
-.md-copy {
-  border: none;
-  background: transparent;
-  color: var(--text-faint);
-  font: inherit;
-  font-size: var(--text-xs);
-  cursor: pointer;
-  padding: 1px 4px;
-  border-radius: var(--radius-sm);
-}
-
-.md-copy:hover {
-  color: var(--text);
-  background: var(--border);
-}
-
 .md-pre {
   margin: 0;
   padding: 10px 12px;
@@ -274,4 +258,22 @@ li.md-task {
 
 .md-table tbody tr:hover {
   background: var(--hover-fill);
+}
+
+/* 1.0.3: pictures of a document in the viewer, and a link whose file is not there. */
+.md-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: var(--space-2) 0;
+  border-radius: var(--radius-sm);
+}
+
+.md-image-alt,
+.md-link-text {
+  color: var(--text-dim);
+}
+
+.md-image-alt {
+  font-style: italic;
 }

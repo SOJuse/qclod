@@ -120,3 +120,37 @@
   flex: 1 1 auto;
   font-family: inherit;
 }
+
+/* 1.0.3: a markdown file, «Просмотр / Текст». */
+.viewer-switch {
+  flex: 0 0 auto;
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.viewer-switch-button {
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.viewer-switch-button + .viewer-switch-button {
+  border-left: 1px solid var(--border);
+}
+
+.viewer-switch-button[aria-pressed='true'] {
+  background: var(--hover-fill);
+  color: var(--text);
+}
+
+/* The document reads like an answer in the ribbon, its column as wide. */
+.viewer-md {
+  max-width: var(--prose-max-w);
+  margin: 0 auto;
+  padding: var(--space-2) var(--space-3) var(--space-5);
+}

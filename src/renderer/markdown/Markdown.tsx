@@ -1,27 +1,57 @@
-import { createContext, useContext, useMemo } from 'react'
+import { CopyButton } from '../components/CopyButton'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
-import type { ResolvedPath } from '../../shared/types'
+import type { FileSource, ResolvedPath } from '../../shared/types'
 import { pathTexts } from '../paths/linkify'
-import { LinkedText } from '../paths/PathLink'
+import { LinkedText, PathLink } from '../paths/PathLink'
 import { useResolvedPaths } from '../paths/useResolvedPaths'
 import { parseMarkdown, type Block, type ListItem, type Span } from './parse'
 import { highlight } from './highlight'
+import { docPath, linkTarget } from './docLinks'
 import './Markdown.css'
 
+/**
+ * A markdown file shown rendered in the viewer (1.0.3): its links and
+ * pictures are read from where the file lies, a link to a file opens there.
+ */
+export interface MarkdownDoc {
+  /** The file's own absolute path. */
+  path: string
+  source: FileSource
+  /** A link to a file or folder that exists. */
+  open: (target: ResolvedPath) => void
+}
+
 /** The tab whose folder the paths in this text are relative to, and which of them exist. */
-const Paths = createContext<{ tabId: string; resolved: ReadonlyMap<string, ResolvedPath> } | null>(null)
+const Paths = createContext<{ tabId: string; resolved: ReadonlyMap<string, ResolvedPath>; doc?: MarkdownDoc } | null>(
+  null
+)
+
+/** The text main is asked about for a link's or a picture's address; null — nothing local. */
+function addressKey(href: string, doc: MarkdownDoc | undefined): string | null {
+  const target = linkTarget(href)
+  if (target.kind !== 'file') return null
+  return doc ? docPath(doc.path, target.path) : target.path
+}
 
 /**
  * The path candidates of an answer: its text and inline code. A code block
- * is code, not a mention; a link's words are the link's.
+ * is code, not a mention; a link's words are the link's, and its address a
+ * candidate of its own. In a document, only addresses: a path in its prose is
+ * relative to who knows what.
  */
-function candidateTexts(blocks: Block[]): string[] {
+function candidateTexts(blocks: Block[], doc?: MarkdownDoc): string[] {
   const out = new Set<string>()
   const spans = (list: Span[]): void => {
     for (const span of list) {
-      if (span.kind === 'text') for (const t of pathTexts(span.text)) out.add(t)
-      else if (span.kind === 'code') for (const t of pathTexts(span.text, true)) out.add(t)
-      else if (span.kind !== 'link') spans(span.spans)
+      if (span.kind === 'text') {
+        if (!doc) for (const t of pathTexts(span.text)) out.add(t)
+      } else if (span.kind === 'code') {
+        if (!doc) for (const t of pathTexts(span.text, true)) out.add(t)
+      } else if (span.kind === 'link' || span.kind === 'image') {
+        const key = addressKey(span.kind === 'link' ? span.href : span.src, doc)
+        if (key !== null && (span.kind === 'link' || doc)) out.add(key)
+      } else spans(span.spans)
     }
   }
   const walk = (list: Block[]): void => {
@@ -63,23 +93,109 @@ function candidateTexts(blocks: Block[]): string[] {
 export function Markdown({
   text,
   tabId,
-  streaming = false
+  streaming = false,
+  doc
 }: {
   text: string
   /** Paths in the text become links for this tab; without it the text stays text. */
   tabId?: string
   /** A text still being written asks nothing: half a path is not worth a lookup. */
   streaming?: boolean
+  /** A markdown file in the viewer: addresses are read from where it lies. */
+  doc?: MarkdownDoc
 }): JSX.Element {
   const blocks = useMemo(() => parseMarkdown(text), [text])
-  const raws = useMemo(() => (tabId && !streaming ? candidateTexts(blocks) : []), [blocks, tabId, streaming])
+  const raws = useMemo(() => (tabId && !streaming ? candidateTexts(blocks, doc) : []), [blocks, tabId, streaming, doc])
   const resolved = useResolvedPaths(tabId ?? '', raws)
-  const paths = useMemo(() => (tabId ? { tabId, resolved } : null), [tabId, resolved])
+  const paths = useMemo(() => (tabId ? { tabId, resolved, ...(doc ? { doc } : {}) } : null), [tabId, resolved, doc])
   return (
     <Paths.Provider value={paths}>
-      <div className="md">{blocks.map(renderBlock)}</div>
+      <div className={doc ? 'md md-doc' : 'md'}>{blocks.map(renderBlock)}</div>
     </Paths.Provider>
   )
+}
+
+/**
+ * A link: http(s) to the browser; an address of a file that exists — to the
+ * file (in a document: opened in the viewer; in the ribbon: as a path is);
+ * anything else stays its words.
+ */
+function MdLink({ href, spans }: { href: string; spans: Span[] }): JSX.Element {
+  const paths = useContext(Paths)
+  const target = linkTarget(href)
+  // The label belongs to the address: no file link nested inside it.
+  const label = <Paths.Provider value={null}>{spans.map(renderSpan)}</Paths.Provider>
+  if (target.kind === 'web') {
+    return (
+      <a
+        className="md-link"
+        href={safeHref(target.url)}
+        onClick={(e) => {
+          // The window is the app; a link belongs in the browser.
+          e.preventDefault()
+          void window.qclod.openExternal(target.url)
+        }}
+      >
+        {label}
+      </a>
+    )
+  }
+  const key = paths ? addressKey(href, paths.doc) : null
+  const found = key !== null ? paths?.resolved.get(key) : undefined
+  if (!paths || !found) return <span className="md-link-text">{label}</span>
+  if (!paths.doc) {
+    return (
+      <PathLink tabId={paths.tabId} target={found}>
+        {label}
+      </PathLink>
+    )
+  }
+  const doc = paths.doc
+  return (
+    <a
+      className="md-link"
+      data-testid="md-file-link"
+      href="#"
+      title={found.absPath}
+      onClick={(e) => {
+        e.preventDefault()
+        doc.open(found)
+      }}
+    >
+      {label}
+    </a>
+  )
+}
+
+/**
+ * A picture of the document, by a path from where it lies, read the way the
+ * viewer reads a file. A web picture is not fetched: its words link to it.
+ */
+function MdImage({ src, alt }: { src: string; alt: string }): JSX.Element {
+  const paths = useContext(Paths)
+  const target = linkTarget(src)
+  const key = paths?.doc ? addressKey(src, paths.doc) : null
+  const found = key !== null ? paths?.resolved.get(key) : undefined
+  const [dataUrl, setDataUrl] = useState<string | null>(null)
+  const tabId = paths?.tabId
+  const source = paths?.doc?.source
+  const abs = found && !found.isDir ? found.absPath : null
+  useEffect(() => {
+    if (!abs || !tabId || !source) return
+    let live = true
+    window.qclod
+      .readForViewer(source, tabId, abs)
+      .then((c) => live && c.kind === 'image' && setDataUrl(c.dataUrl))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+    // The source by its kind and host: a new object for the same place reads nothing again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abs, tabId, source?.kind, source?.kind === 'remote' ? source.hostId : ''])
+  if (dataUrl) return <img className="md-image" data-testid="md-image" src={dataUrl} alt={alt} />
+  if (target.kind === 'web') return <MdLink href={src} spans={[{ kind: 'text', text: alt || src }]} />
+  return <span className="md-image-alt">{alt || src}</span>
 }
 
 /** Text, with the paths in it as links where the context knows of any. */
@@ -186,21 +302,9 @@ function renderSpan(span: Span, index: number): JSX.Element {
     case 'strike':
       return <s key={index}>{span.spans.map(renderSpan)}</s>
     case 'link':
-      return (
-        <a
-          key={index}
-          className="md-link"
-          href={safeHref(span.href)}
-          onClick={(e) => {
-            // The window is the app; a link belongs in the browser.
-            e.preventDefault()
-            void window.qclod.openExternal(span.href)
-          }}
-        >
-          {/* The label belongs to the address: no file link nested inside it. */}
-          <Paths.Provider value={null}>{span.spans.map(renderSpan)}</Paths.Provider>
-        </a>
-      )
+      return <MdLink key={index} href={span.href} spans={span.spans} />
+    case 'image':
+      return <MdImage key={index} src={span.src} alt={span.alt} />
     default:
       return (
         <span key={index}>
@@ -222,15 +326,7 @@ function CodeBlock({ language, code }: { language: string; code: string }): JSX.
     <div className="md-codeblock" data-testid="md-code">
       <div className="md-codeblock-head">
         <span className="md-codeblock-lang">{language || 'код'}</span>
-        <button
-          type="button"
-          className="md-copy"
-          data-testid="md-copy"
-          title="Копировать код"
-          onClick={() => void navigator.clipboard.writeText(code)}
-        >
-          копировать
-        </button>
+        <CopyButton text={code} label="Скопировать код" testId="md-copy" />
       </div>
       <pre className="md-pre">
         <code>

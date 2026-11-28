@@ -40,7 +40,7 @@ const PER_TAB_KEYS = [
 ] as const
 
 /** How the agents layer shows a chat's subagents (этап 4). */
-export type AgentsView = 'graph' | 'timeline'
+export type AgentsView = 'board' | 'timeline' | 'graph'
 
 const RECENT_COMMANDS = 6
 /** Answers about paths kept per tab; the oldest go first past this. */
@@ -248,7 +248,7 @@ interface AppState {
   layerByTab: Record<TabId, PaneLayerState | null>
   /** Each pane's own panel choice (S2-R23): open or closed by hand; absent — the setting decides. In memory only. */
   panelChoiceByTab: Record<TabId, PanelOverride>
-  /** этап 4: graph or timeline in every agents layer; survives a reload of the window (uiPersist), not a restart. */
+  /** этап 4: board, timeline or graph in every agents layer; survives a reload of the window (uiPersist), not a restart. */
   agentsView: AgentsView
   /** этап 4: what is typed to a subagent, by `${tabId}:${cardId}`; in memory only. */
   agentDrafts: Record<string, string>
@@ -393,7 +393,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   terminalShownByTab: {},
   terminalIdByTab: {},
   panelChoiceByTab: {},
-  agentsView: restored.agentsView ?? 'graph',
+  agentsView: restored.agentsView ?? 'board',
   agentDrafts: {},
   servers: [],
   serversLoaded: false,

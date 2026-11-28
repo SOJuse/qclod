@@ -29,9 +29,48 @@
   color: var(--text-dim);
 }
 
-.agents-layer-count {
+/* «Готово 3 из 7 · работают 2 · …» over a thin bar of the same shares. */
+.agents-progress {
   flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
   min-width: 0;
+}
+
+.agents-layer-count {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.agents-progress-bar {
+  display: flex;
+  height: var(--space-1);
+  max-width: 360px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+
+.agents-progress-part {
+  flex: 0 0 auto;
+  height: 100%;
+  transition: width 0.3s ease;
+}
+
+.agents-progress-part.is-done {
+  background: var(--status-ok);
+}
+
+.agents-progress-part.is-problem {
+  background: var(--status-critical);
+}
+
+.agents-progress-part.is-running {
+  background: color-mix(in srgb, var(--accent) 55%, var(--surface));
 }
 
 .agents-tabs {
@@ -71,6 +110,234 @@
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
   padding-bottom: var(--space-2);
+}
+
+/* ------------------------------------------------------------ the board */
+
+/* The board wraps; only the graph and the timeline scroll sideways. */
+.agents-layer-view.is-board {
+  overflow-x: visible;
+}
+
+.agent-board {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.agent-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--text-dim);
+}
+
+.agent-group-count {
+  font-weight: var(--weight-regular);
+  color: var(--text-faint);
+}
+
+.agent-group.is-running .agent-group-title {
+  color: var(--text);
+}
+
+.agent-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(264px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A narrow pane: one column, a list under each group's head. */
+@container (max-width: 560px) {
+  .agent-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.agent-card {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-left: var(--rule-category) solid var(--cat-agent);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  font-size: var(--text-sm);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.agent-card:hover {
+  background: var(--surface-hover);
+}
+
+.agent-card.is-done {
+  border-left-color: var(--status-ok);
+}
+
+.agent-card.is-failed {
+  border-left-color: var(--status-critical);
+}
+
+.agent-card.is-stopped,
+.agent-card.is-unfinished {
+  border-left-color: var(--text-faint);
+}
+
+/* The same soft breath as a working node in the graph. */
+.agent-card.is-running::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  animation: agent-breathe 2.4s ease-in-out infinite;
+}
+
+.agent-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.agent-card-kind {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: var(--weight-medium);
+}
+
+.agent-card-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-faint);
+}
+
+.agent-card-time {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+  padding-left: var(--space-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+.agent-card.is-done .agent-card-time svg {
+  color: var(--status-ok);
+}
+
+.agent-card.is-failed .agent-card-time {
+  color: var(--status-critical);
+}
+
+.agent-card.is-running .agent-card-time {
+  color: var(--text);
+}
+
+/* Two lines of the task, then an ellipsis. */
+.agent-card-task {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  line-height: var(--leading);
+  color: var(--text);
+  word-break: break-word;
+}
+
+.agent-card-from,
+.agent-card-now {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+.agent-card-now {
+  color: var(--text-dim);
+}
+
+.agent-card.is-running .agent-card-now {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
+.agent-card.is-failed .agent-card-now {
+  color: var(--status-critical);
+}
+
+/* Down at the bottom, so the cards of a row line up whatever their task's length. */
+.agent-card-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--space-5);
+  margin-top: auto;
+  padding-top: var(--gap-hair);
+}
+
+.agent-card-cost {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.agent-card-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--gap-hair) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.agent-card-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.agent-card-btn.is-stop:hover:not(:disabled) {
+  border-color: var(--critical-border);
+  background: var(--critical-fill);
+}
+
+.agent-card-btn:disabled {
+  cursor: default;
+  color: var(--text-faint);
 }
 
 /* ------------------------------------------------------------ the graph */
@@ -608,6 +875,14 @@
   .agent-node.is-running::after,
   .agent-node {
     animation: none;
+  }
+
+  .agent-card.is-running::after {
+    animation: none;
+  }
+
+  .agents-progress-part {
+    transition: none;
   }
 
   .agent-edge.is-live,

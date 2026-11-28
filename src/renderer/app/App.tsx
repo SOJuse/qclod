@@ -7,6 +7,7 @@ import { SplitView } from './SplitView'
 import { dropOnPane, type DropPayload, type DropWhere } from './paneOps'
 import { openAndPlace } from './dropSession'
 import { restartChat } from './restartChat'
+import { requestReload } from './reloadSession'
 import { fileIndexAsk, fileIndexKept } from './fileIndexPolicy'
 import { SetupTitleBar, TitleBar } from '../components/TitleBar'
 import { Sidebar } from '../components/sidebar/Sidebar'
@@ -266,6 +267,7 @@ export function App(): JSX.Element {
     const t = tabs.find((x) => x.id === activeTabId)
     return t && !t.server ? projectName(t.cwd) : undefined
   }, [tabs, activeTabId])
+  const activeOnServer = tabs.some((x) => x.id === activeTabId && x.server !== undefined)
   const templates = useTemplates()
   const panelByTab = useAppStore((s) => s.panelByTab)
   const layout = useAppStore((s) => s.layout)
@@ -495,10 +497,16 @@ export function App(): JSX.Element {
     closeChat(tab.id)
   }, [clearCloseGuard, closeChat])
 
-  const restartSession = useCallback((): void => {
+  const newSession = useCallback((): void => {
     const id = useAppStore.getState().activeTabId
     // A new session, its own panel, and the project's history read again.
     if (id) void restartChat(id)
+  }, [])
+
+  /** «Перезапустить сессию»: the same conversation in a new process; a working agent asks first. */
+  const restartSession = useCallback((): void => {
+    const id = useAppStore.getState().activeTabId
+    if (id) requestReload(id)
   }, [])
 
   /**
@@ -543,6 +551,8 @@ export function App(): JSX.Element {
           return toggleSplit()
         case 'restart':
           return restartSession()
+        case 'newSession':
+          return newSession()
         case 'compact':
           if (state.activeTabId) compactNow(state.activeTabId)
           return
@@ -597,7 +607,7 @@ export function App(): JSX.Element {
           return setHarvestOpen(true)
       }
     },
-    [activate, newChat, closeActiveTab, togglePalette, togglePanel, toggleSidebar, toggleSplit, restartSession, cycleMode]
+    [activate, newChat, closeActiveTab, togglePalette, togglePanel, toggleSidebar, toggleSplit, restartSession, newSession, cycleMode]
   )
 
   /** What a Ctrl+K row does; the palette has closed by then, and focus goes back to the input. */
@@ -648,11 +658,12 @@ export function App(): JSX.Element {
         templates,
         hasDraft,
         ...(localTerminalName !== undefined ? { localTerminal: localTerminalName } : {}),
+        ...(activeOnServer ? { serverChat: true } : {}),
         historyText,
         onQuery: onPaletteQuery,
         run: paletteRun
       },
-    [palette, sidebar, activeTabId, fileIndexByTab, commandsByTab, servers, templates, hasDraft, localTerminalName, historyText, onPaletteQuery, paletteRun]
+    [palette, sidebar, activeTabId, fileIndexByTab, commandsByTab, servers, templates, hasDraft, localTerminalName, activeOnServer, historyText, onPaletteQuery, paletteRun]
   )
 
   // Window-level shortcuts, by physical key. The handler is registered once and

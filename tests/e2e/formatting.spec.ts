@@ -2,6 +2,7 @@ import { test, expect, _electron as electron, type ElectronApplication } from '@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { catchCopies, copiedText } from './helpers/clipboard'
 
 async function launch(
   script: unknown,
@@ -76,6 +77,37 @@ test('код в ответе подсвечен и копируется', async 
     await expect(code.locator('.tok-number')).toContainText('42')
     await expect(code.locator('.tok-comment')).toContainText('ответ')
     await expect(code.locator('[data-testid="md-copy"]')).toBeVisible()
+  } finally {
+    await close(app, profile)
+  }
+})
+
+test('«Скопировать» у ответа и у кода кладёт в буфер ровно нужное', async () => {
+  const text = ['Вот код:', '', '```ts', 'const answer = 42', '```', '', 'И **вывод**.'].join(String.fromCharCode(10))
+  const { app, profile } = await launch({ steps: [{ kind: 'text', text }] })
+  try {
+    const win = await app.firstWindow()
+    const row = win.locator('[data-testid="ribbon-agentText"]').first()
+    await expect(row).toBeVisible({ timeout: 15000 })
+    await catchCopies(win)
+
+    // Код: только код.
+    const codeButton = row.locator('[data-testid="md-copy"]')
+    await expect(codeButton).toHaveAccessibleName('Скопировать код')
+    await codeButton.click()
+    await expect(codeButton).toHaveAccessibleName('Скопировано')
+    expect((await copiedText(win)).trim()).toBe('const answer = 42')
+
+    // Ответ: весь текст как markdown, кнопка появляется при наведении.
+    const answerButton = row.locator('[data-testid="copy-answer"]')
+    await expect(answerButton).toHaveAccessibleName('Скопировать ответ')
+    const before = await row.boundingBox()
+    await row.hover()
+    await expect(answerButton).toHaveCSS('opacity', '1')
+    await answerButton.click()
+    await expect(answerButton).toHaveAccessibleName('Скопировано')
+    expect(await copiedText(win)).toBe(text)
+    expect((await row.boundingBox())?.height).toBe(before?.height)
   } finally {
     await close(app, profile)
   }

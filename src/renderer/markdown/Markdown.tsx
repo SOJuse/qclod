@@ -1,3 +1,4 @@
+import { CopyButton } from '../components/CopyButton'
 import { createContext, useContext, useMemo } from 'react'
 import { Check } from 'lucide-react'
 import type { ResolvedPath } from '../../shared/types'
@@ -222,15 +223,7 @@ function CodeBlock({ language, code }: { language: string; code: string }): JSX.
     <div className="md-codeblock" data-testid="md-code">
       <div className="md-codeblock-head">
         <span className="md-codeblock-lang">{language || 'код'}</span>
-        <button
-          type="button"
-          className="md-copy"
-          data-testid="md-copy"
-          title="Копировать код"
-          onClick={() => void navigator.clipboard.writeText(code)}
-        >
-          копировать
-        </button>
+        <CopyButton text={code} label="Скопировать код" testId="md-copy" />
       </div>
       <pre className="md-pre">
         <code>

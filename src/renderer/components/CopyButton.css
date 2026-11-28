@@ -1,0 +1,53 @@
+.copy-btn {
+  display: inline-grid;
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+}
+
+.copy-btn:hover,
+.copy-btn:focus-visible {
+  color: var(--text);
+  background: var(--border);
+}
+
+.copy-btn > span {
+  grid-area: 1 / 1;
+  text-align: center;
+}
+
+.copy-btn-done,
+.copy-btn.is-copied .copy-btn-idle {
+  visibility: hidden;
+}
+
+.copy-btn.is-copied .copy-btn-done {
+  visibility: visible;
+  color: var(--accent);
+}
+
+/* The answer's button sits in the corner and shows on hover or focus. */
+.row-agent {
+  position: relative;
+}
+
+.row-agent-copy {
+  position: absolute;
+  top: -6px;
+  right: 0;
+  opacity: 0;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+}
+
+.row-agent:hover > .row-agent-copy,
+.row-agent:focus-within > .row-agent-copy,
+.row-agent-copy:focus-visible,
+.row-agent-copy.is-copied {
+  opacity: 1;
+}

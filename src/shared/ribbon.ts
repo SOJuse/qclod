@@ -195,6 +195,8 @@ function counted(usage: { tokens: number; toolCalls: number; durationMs: number 
 
 /** The most a subagent's report keeps: enough to read, not a book. */
 const REPORT_CLIP = 8000
+/** How many of Qclod's own send uuids the builder keeps to tell its replays from the phone's. */
+const OWN_UUIDS_MAX = 2000
 
 function clipReport(text: string): string {
   return clipText(text, REPORT_CLIP)
@@ -344,6 +346,14 @@ export class RibbonBuilder {
    * message back, and the echo must not become a second copy of it on screen.
    */
   private readonly pendingEchoes: Array<{ text: string; uuid?: string }> = []
+  /**
+   * Every uuid Qclod sent a message under (1.0.3). Started with
+   * --replay-user-messages, the CLI hands each user message it takes back as
+   * `isReplay` — Qclod's own and the ones typed on the phone through Remote
+   * Control alike; the uuid tells them apart. Never expires with the turn: a
+   * message waiting on the strip is replayed only when the agent reads it.
+   */
+  private readonly ownUuids = new Set<string>()
   private seq = 0
   /** When the message before the current one arrived: a thinking block that comes whole took that long. */
   private previousEventAt: number | undefined
@@ -447,6 +457,14 @@ export class RibbonBuilder {
    */
   expectEcho(text: string, uuid?: string): void {
     this.pendingEchoes.push(uuid ? { text, uuid } : { text })
+    if (uuid) this.noteSent(uuid)
+  }
+
+  /** A message went to the CLI under this uuid: its replay is no bubble of its own. */
+  noteSent(uuid: string): void {
+    this.ownUuids.add(uuid)
+    // A long session sends thousands; the oldest go first.
+    if (this.ownUuids.size > OWN_UUIDS_MAX) this.ownUuids.delete(this.ownUuids.values().next().value as string)
   }
 
   /** Nothing more comes back from a process that is gone. */
@@ -1108,6 +1126,17 @@ export class RibbonBuilder {
     for (const notice of parseTaskNotifications(noticeText)) noticed.push(...this.applyNotice(notice))
     const origin = message['origin']
     if (isObject(origin) && origin['kind'] === 'task-notification') return noticed
+    if (message['isReplay'] === true) {
+      // The CLI handing back a message it took (--replay-user-messages): one of
+      // Qclod's own is on screen already, under the uuid it went with.
+      const uuid = str(message['uuid'])
+      if (uuid !== '' && this.ownUuids.has(uuid)) {
+        this.dropEcho(uuid)
+        return noticed
+      }
+      // Not typed by a person — a peer session, a channel: no bubble of the person's.
+      if (isObject(origin) && origin['kind'] !== 'human') return noticed
+    }
     // Context the harness injected (skill text, reminders): never a bubble.
     if (message['isMeta'] === true || message['is_meta'] === true) return noticed
     // A subagent's prompt was written by the main agent, not the person.
@@ -1460,16 +1489,29 @@ export class RibbonBuilder {
 
   // -------------------------------------------------------------- mechanics
 
-  /** True when this text is the echo of a message we have already shown. */
+  /** The expectation of this uuid's echo is met: its replay came. */
+  private dropEcho(uuid: string): void {
+    const at = this.pendingEchoes.findIndex((e) => e.uuid === uuid)
+    if (at !== -1) this.pendingEchoes.splice(at, 1)
+  }
+
+  /**
+   * True when this text is the echo of a message we have already shown. A
+   * replay that is not ours (its uuid was checked) matches only an echo
+   * expected without a uuid: «ок» typed on the phone is not the «ок» just sent.
+   */
   private consumeEcho(text: string): boolean {
-    const at = this.pendingEchoes.findIndex((e) => e.text === text)
+    const replay = this.current?.['isReplay'] === true
+    const at = this.pendingEchoes.findIndex((e) => e.text === text && (!replay || e.uuid === undefined))
     if (at === -1) return false
     this.pendingEchoes.splice(at, 1)
     return true
   }
 
   private appendUser(text: string, attachments: Attachment[] = [], at?: number): RibbonChange[] {
-    const remote = this.remoteLive && !this.replaying
+    // A replay that is not Qclod's own came through Remote Control: in an SDK
+    // session nothing else can hand the CLI a person's message.
+    const remote = !this.replaying && (this.remoteLive || this.current?.['isReplay'] === true)
     // Stage 6: a server's relay sent it on its own («продолжай» of its autonomy core).
     const auto = this.current?.['qclod_auto'] === true
     // Stage 6: the bubble of a message another client sent, built from the relay's journal: a CLI

@@ -1,7 +1,7 @@
 // 1.0.1: vpn — vpn.json in userData. The link is kept sealed by the OS (safeStorage), never in the clear.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_VPN_SITES, parseSites } from '../../shared/vpn'
+import { DEFAULT_VPN_SITES, parseSites, type VpnMode } from '../../shared/vpn'
 import type { SavedProxy } from './systemProxy'
 
 export const VPN_FILE = 'vpn.json'
@@ -9,6 +9,8 @@ export const VPN_FILE = 'vpn.json'
 export interface VpnRecord {
   sealedLink: string | null
   autoConnect: boolean
+  /** 1.0.3: «Только Claude» or «Claude + сайты» (the system PAC). */
+  mode: VpnMode
   sites: string[]
   /** Our system PAC is set: what the user had before (restored on off/exit/next start). */
   savedProxy: SavedProxy | null
@@ -19,7 +21,7 @@ export interface VpnRecord {
 }
 
 export function defaultVpnRecord(): VpnRecord {
-  return { sealedLink: null, autoConnect: true, sites: [...DEFAULT_VPN_SITES], savedProxy: null, clientPid: null, socksPort: null }
+  return { sealedLink: null, autoConnect: true, mode: 'claude', sites: [...DEFAULT_VPN_SITES], savedProxy: null, clientPid: null, socksPort: null }
 }
 
 function savedProxyOf(v: unknown): SavedProxy | null {
@@ -27,7 +29,8 @@ function savedProxyOf(v: unknown): SavedProxy | null {
   const o = v as Record<string, unknown>
   return {
     autoConfigUrl: typeof o['autoConfigUrl'] === 'string' ? o['autoConfigUrl'] : null,
-    proxyEnable: typeof o['proxyEnable'] === 'number' ? o['proxyEnable'] : null
+    proxyEnable: typeof o['proxyEnable'] === 'number' ? o['proxyEnable'] : null,
+    ...(typeof o['service'] === 'string' ? { service: o['service'] } : {})
   }
 }
 
@@ -44,6 +47,7 @@ export function loadVpnRecord(dir: string): VpnRecord {
   return {
     sealedLink: typeof o['sealedLink'] === 'string' && o['sealedLink'] ? o['sealedLink'] : null,
     autoConnect: typeof o['autoConnect'] === 'boolean' ? o['autoConnect'] : d.autoConnect,
+    mode: o['mode'] === 'sites' ? 'sites' : 'claude',
     sites: Array.isArray(o['sites']) ? parseSites(o['sites']) : d.sites,
     savedProxy: savedProxyOf(o['savedProxy']),
     clientPid: typeof o['clientPid'] === 'number' && Number.isInteger(o['clientPid']) ? o['clientPid'] : null,

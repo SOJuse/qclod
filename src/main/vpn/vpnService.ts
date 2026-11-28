@@ -1,18 +1,29 @@
-// 1.0.1: vpn — the Hysteria2 client as Qclod's child: started, watched, restarted, ended.
-// The tunnel is for Claude Code (its process gets HTTPS_PROXY) and the listed sites (system PAC).
+// 1.0.1: vpn — the tunnel's client as Qclod's child: started, watched, restarted, ended.
+// 1.0.3: sing-box (hysteria2 outbound, two local `mixed` listeners, no TUN). The tunnel is
+// for Claude Code (its process gets HTTPS_PROXY), Telegram (a fixed SOCKS5 port) and, in
+// «Claude + сайты», the listed sites (system PAC). Everything else goes the computer's way.
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { createServer, request, type Server } from 'node:http'
+import { get as httpsGet } from 'node:https'
 import { createServer as createNetServer } from 'node:net'
-import { join } from 'node:path'
 import { connect as tlsConnect } from 'node:tls'
-import { DEFAULT_SOCKS_PORT, DEFAULT_VPN_SITES, telegramProxyUrl, parseSites, type VpnStatus, type VpnView } from '../../shared/vpn'
+import {
+  DEFAULT_SOCKS_PORT,
+  DEFAULT_VPN_SITES,
+  telegramProxyUrl,
+  parseSites,
+  type VpnCheck,
+  type VpnMode,
+  type VpnSitesState,
+  type VpnStatus,
+  type VpnView
+} from '../../shared/vpn'
 import type { SecretBox } from '../ssh/secretBox'
-import { clientConfig, parseHy2Link, type Hy2Link } from './link'
-import { PAC_PATH, pacScript } from './pac'
+import { linkSecrets, parseHy2Link, singBoxConfig, type Hy2Link, type LocalPorts } from './link'
+import { describeOther, PAC_PATH, pacScript, type OtherProxy } from './pac'
 import { backoffMs, claudeProxyEnv } from './proxyEnv'
-import { applyPac, isOurPac, restorePac, type Registry } from './systemProxy'
+import type { SystemProxy } from './systemProxy'
 import { loadVpnRecord, saveVpnRecord, type VpnRecord } from './vpnStore'
 
 export interface ClientProcess {
@@ -25,11 +36,17 @@ export interface ClientProcess {
 export interface VpnDeps {
   dir: string
   box: SecretBox
-  /** null — no system PAC here (a Mac in 1.0.1, a test build). */
-  registry: Registry | null
+  /** null — no system PAC here (a test of «unsupported»). */
+  systemProxy: SystemProxy | null
   binaryPath(): string
-  spawnClient?(binary: string, configPath: string): ClientProcess
+  /** Is the binary there (a fake client needs none). */
+  binaryExists?(path: string): boolean
+  /** Starts the client with `config` on its stdin: the secrets never touch the disk. */
+  spawnClient?(binary: string, config: string): ClientProcess
   probe?(httpPort: number): Promise<number>
+  /** The exit address through the local proxy, and Qclod's own (no tunnel). */
+  ipThrough?(httpPort: number): Promise<string>
+  ipDirect?(): Promise<string>
   freePort?(): Promise<number>
   /** Is this exact port free on 127.0.0.1 (for the fixed SOCKS5 port)? */
   portFree?(port: number): Promise<boolean>
@@ -39,34 +56,55 @@ export interface VpnDeps {
   log(message: string): void
   setTimeout?(fn: () => void, ms: number): unknown
   clearTimeout?(t: unknown): void
+  now?(): number
 }
 
 /** «discard»: nothing listens on it locally — a request through it fails instead of going direct. */
 export const DEAD_PORT = 9
 
-const stripAnsi =(s: string): string => s.replace(/\x1b\[[0-9;]*m/g, '')
+/** How often the tunnel is checked while up, and the system proxy watched. */
+export const PROBE_EVERY_MS = 30_000
+export const WATCH_EVERY_MS = 10_000
+export const JOURNAL_LINES = 200
 
-/** A short reason from a client's log line, without addresses' secrets (the client logs none). */
-export function logReason(line: string): string | null {
-  const clean = stripAnsi(line)
-  const m = /\b(FATAL|ERROR)\b\s+(.*)$/.exec(clean)
-  if (!m) return null
-  const [msg, json] = m[2]!.split(/\t(?=\{)/)
-  let err = ''
-  try {
-    const o = json ? (JSON.parse(json) as Record<string, unknown>) : {}
-    if (typeof o['error'] === 'string') err = `: ${o['error']}`
-  } catch {
-    /* plain text */
-  }
-  return `${msg!.trim()}${err}`.slice(0, 300)
+const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, '')
+
+/** sing-box's line: "ERROR[0001] [id 240ms] connection: …" → level and text. */
+export function parseLogLine(line: string): { level: string; text: string } | null {
+  const clean = stripAnsi(line).trim()
+  const m = /^(TRACE|DEBUG|INFO|WARN|ERROR|FATAL|PANIC)\[\d+\]\s*(?:\[\d+ [^\]]*\]\s*)?(.*)$/.exec(clean)
+  if (!m) return clean ? { level: 'INFO', text: clean } : null
+  return { level: m[1]!, text: m[2]! }
 }
 
-export function nodeSpawnClient(binary: string, configPath: string): ClientProcess {
-  const child = spawn(binary, ['client', '-c', configPath, '--disable-update-check'], {
+/** A short reason in Russian from a sing-box error text (nothing secret: sing-box logs no password). */
+export function friendlyReason(text: string): string {
+  const t = text.toLowerCase()
+  if (/authentication failed|status code: 40[134]/.test(t)) return 'Сервер не принял пароль — проверьте ссылку'
+  const bind = /listen tcp 127\.0\.0\.1:(\d+): bind/.exec(t)
+  if (bind || /only one usage of each socket|address already in use/.test(t))
+    return `Порт 127.0.0.1${bind ? `:${bind[1]}` : ''} занят другой программой — Qclod возьмёт другой`
+  if (/nxdomain|no such host|lookup .*(timeout|refused|failure)/.test(t)) return 'Не удаётся найти адрес сервера (DNS) — проверьте сеть и ссылку'
+  if (/x509|certificate|crypto_error|tls: /.test(t)) return 'Сертификат сервера не прошёл проверку — проверьте sni/insecure в ссылке'
+  if (/network is unreachable|no route to host|unreachable network/.test(t)) return 'Нет сети'
+  if (/deadline exceeded|timeout|no recent network activity|idle/.test(t))
+    return 'Сервер не отвечает — неверный obfs-пароль, порт закрыт или сеть не пропускает UDP'
+  if (/executable file not found|enoent|no such file/.test(t)) return 'Не найден sing-box — переустановите Qclod'
+  return text.replace(/^(start service|connection): /, '').slice(0, 200)
+}
+
+/** Connection lines of every request: their addresses are no one's business in a journal. */
+const NOISE =
+  /inbound (packet )?connection (from|to)|outbound (packet )?connection to|connection: (connection )?(upload|download) (finished|closed)|canceled by remote with error code 0/
+
+export function nodeSpawnClient(binary: string, config: string, cwd?: string): ClientProcess {
+  const child = spawn(binary, ['run', '-c', 'stdin', '--disable-color'], {
     windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe']
+    stdio: ['pipe', 'pipe', 'pipe'],
+    ...(cwd ? { cwd } : {})
   })
+  child.stdin?.on('error', () => undefined)
+  child.stdin?.end(config)
   const lines: Array<(l: string) => void> = []
   const feed = (buf: Buffer): void => {
     for (const l of buf.toString('utf8').split(/\r?\n/)) if (l.trim()) lines.forEach((cb) => cb(l))
@@ -81,7 +119,10 @@ export function nodeSpawnClient(binary: string, configPath: string): ClientProce
     exits.forEach((cb) => cb(code))
   }
   child.on('exit', (code) => done(code))
-  child.on('error', () => done(null))
+  child.on('error', (e) => {
+    lines.forEach((cb) => cb(`FATAL[0000] ${e.message}`))
+    done(null)
+  })
   return {
     pid: child.pid,
     onLine: (cb) => lines.push(cb),
@@ -116,66 +157,120 @@ export function freeLocalPort(): Promise<number> {
   })
 }
 
-/** HEAD https://api.anthropic.com through the local HTTP proxy: ms until the first answer. */
-export function probeThrough(httpPort: number, timeoutMs = 10000): Promise<number> {
+/** CONNECT host:443 through the local HTTP proxy, TLS, one request; the answer's body and the time to its first byte. */
+function throughProxy(httpPort: number, host: string, req: string, timeoutMs: number): Promise<{ ms: number; body: string }> {
   return new Promise((resolve, reject) => {
     const started = Date.now()
+    let firstMs = -1
+    let raw = ''
     const timer = setTimeout(() => {
-      req.destroy()
+      creq.destroy()
       reject(new Error('timeout'))
     }, timeoutMs)
-    const req = request({ host: '127.0.0.1', port: httpPort, method: 'CONNECT', path: 'api.anthropic.com:443' })
-    req.on('connect', (res, socket) => {
+    const creq = request({ host: '127.0.0.1', port: httpPort, method: 'CONNECT', path: `${host}:443`, agent: false })
+    creq.on('connect', (res, socket) => {
       if (res.statusCode !== 200) {
         clearTimeout(timer)
         socket.destroy()
         reject(new Error(`proxy ${res.statusCode}`))
         return
       }
-      const tls = tlsConnect({ socket, servername: 'api.anthropic.com' }, () => {
-        tls.write('HEAD / HTTP/1.1\r\nHost: api.anthropic.com\r\nConnection: close\r\n\r\n')
+      const tls = tlsConnect({ socket, servername: host }, () => tls.write(req))
+      tls.on('data', (d: Buffer) => {
+        if (firstMs < 0) firstMs = Date.now() - started
+        raw += d.toString('utf8')
       })
-      tls.once('data', () => {
+      tls.once('end', () => {
         clearTimeout(timer)
-        resolve(Date.now() - started)
-        tls.destroy()
+        resolve({ ms: firstMs, body: raw.slice(raw.indexOf('\r\n\r\n') + 4) })
       })
       tls.once('error', (e) => {
         clearTimeout(timer)
-        reject(e)
+        if (firstMs >= 0) resolve({ ms: firstMs, body: raw.slice(raw.indexOf('\r\n\r\n') + 4) })
+        else reject(e)
       })
     })
-    req.on('error', (e) => {
+    creq.on('error', (e) => {
       clearTimeout(timer)
       reject(e)
     })
-    req.end()
+    creq.end()
   })
 }
+
+/** HEAD https://api.anthropic.com through the local HTTP proxy: ms until the first answer. */
+export async function probeThrough(httpPort: number, timeoutMs = 12000): Promise<number> {
+  const r = await throughProxy(httpPort, 'api.anthropic.com', 'HEAD / HTTP/1.1\r\nHost: api.anthropic.com\r\nConnection: close\r\n\r\n', timeoutMs)
+  if (r.ms < 0) throw new Error('no answer')
+  return r.ms
+}
+
+const IP = /^\s*([0-9a-f.:]{3,45})\s*$/i
+
+/** The exit address through the tunnel (api.ipify.org). */
+export async function ipThroughProxy(httpPort: number): Promise<string> {
+  const r = await throughProxy(httpPort, 'api.ipify.org', 'GET / HTTP/1.1\r\nHost: api.ipify.org\r\nConnection: close\r\n\r\n', 12000)
+  const m = IP.exec(r.body)
+  if (!m) throw new Error('bad answer')
+  return m[1]!
+}
+
+/** Qclod's own address — directly or through another VPN, whatever the computer does. */
+export function ipDirect(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const req = httpsGet('https://api.ipify.org/', { timeout: 10000, agent: false }, (res) => {
+      let body = ''
+      res.on('data', (d: Buffer) => (body += d.toString('utf8')))
+      res.on('end', () => {
+        const m = IP.exec(body)
+        if (m) resolve(m[1]!)
+        else reject(new Error('bad answer'))
+      })
+    })
+    req.on('timeout', () => req.destroy(new Error('timeout')))
+    req.on('error', reject)
+  })
+}
+
+type ProbeState = 'none' | 'ok' | 'failing'
 
 export class VpnService {
   private rec: VpnRecord
   private status: VpnStatus = 'off'
   private enabled = false
-  private ports: { socks: number; http: number } | null = null
+  private ports: LocalPorts | null = null
   private portsReady: Promise<void> | null = null
   private child: ClientProcess | null = null
-  private configPath: string | null = null
+  private started = false
+  private probeState: ProbeState = 'none'
+  private wasConnected = false
   private attempt = 0
   private retryTimer: unknown = null
-  private probeTimer: ReturnType<typeof setInterval> | null = null
+  private retry: { attempt: number; at: number } | null = null
+  private probeTimer: unknown = null
+  private watchTimer: ReturnType<typeof setInterval> | null = null
   private latencyMs: number | null = null
   private lastError: string | null = null
+  private lastClientError: { text: string; at: number } | null = null
   private pac: { server: Server; port: number } | null = null
   private pacVersion = 0
   private pacApplied = false
+  private other: OtherProxy | null = null
+  private sitesState: VpnSitesState = 'off'
+  private sitesNote: string | null = null
+  /** Another program took the system proxy: ours is set again only by the person (the mode, «Подключить»). */
+  private yielded = false
+  private lastCheck: VpnCheck | null = null
+  private readonly journal: string[] = []
   private readonly setT: (fn: () => void, ms: number) => unknown
   private readonly clearT: (t: unknown) => void
+  private readonly now: () => number
 
   constructor(private readonly deps: VpnDeps) {
     this.rec = loadVpnRecord(deps.dir)
     this.setT = deps.setTimeout ?? ((fn, ms) => setTimeout(fn, ms))
     this.clearT = deps.clearTimeout ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>))
+    this.now = deps.now ?? Date.now
   }
 
   // ---- what the window sees ----
@@ -193,6 +288,11 @@ export class VpnService {
     const link = this.link()
     return {
       status: this.status,
+      mode: this.rec.mode,
+      sitesState: this.sitesState,
+      sitesNote: this.sitesNote,
+      retry: this.retry,
+      check: this.lastCheck,
       configured: link !== null,
       host: link?.host ?? null,
       name: link?.name ?? null,
@@ -204,6 +304,21 @@ export class VpnService {
       canStore: this.deps.box.available(),
       socksPort: this.ports?.socks ?? this.rec.socksPort ?? DEFAULT_SOCKS_PORT
     }
+  }
+
+  /** The connection journal: the last 200 lines, no secrets, no per-request addresses. */
+  journalLines(): string[] {
+    return [...this.journal]
+  }
+
+  private note(text: string): void {
+    let line = text
+    const link = this.link()
+    if (link) for (const s of linkSecrets(link)) line = line.split(s).join('***')
+    const d = new Date(this.now())
+    const hh = (n: number): string => String(n).padStart(2, '0')
+    this.journal.push(`${hh(d.getHours())}:${hh(d.getMinutes())}:${hh(d.getSeconds())} ${line.slice(0, 400)}`)
+    if (this.journal.length > JOURNAL_LINES) this.journal.splice(0, this.journal.length - JOURNAL_LINES)
   }
 
   private changed(): void {
@@ -226,6 +341,7 @@ export class VpnService {
       await this.disconnect()
       this.rec.sealedLink = null
       this.save()
+      this.note('Ссылка забыта')
       this.changed()
       return this.view()
     }
@@ -234,17 +350,23 @@ export class VpnService {
     this.rec.sealedLink = this.deps.box.seal(text.trim())
     this.save()
     this.lastError = null
+    this.note(`Ссылка сохранена: ${this.link()?.host ?? ''}`)
     if (this.enabled) await this.restartClient()
     this.changed()
     return this.view()
   }
 
-  setOptions(o: { autoConnect?: boolean; sites?: string[] | 'defaults' }): VpnView {
+  setOptions(o: { autoConnect?: boolean; sites?: string[] | 'defaults'; mode?: VpnMode }): VpnView {
     if (typeof o.autoConnect === 'boolean') this.rec.autoConnect = o.autoConnect
     if (o.sites === 'defaults') this.rec.sites = [...DEFAULT_VPN_SITES]
     else if (o.sites) this.rec.sites = parseSites(o.sites)
+    const modeChanged = o.mode !== undefined && o.mode !== this.rec.mode
+    if (o.mode) this.rec.mode = o.mode
     this.save()
-    if (o.sites && this.pacApplied) void this.applySystemPac()
+    if (modeChanged) this.note(o.mode === 'sites' ? 'Режим: Claude + сайты' : 'Режим: только Claude')
+    // A click on the mode is also «try again» after the sites gave way to another program.
+    if (o.mode) void this.syncSites(true)
+    else if (o.sites && this.pacApplied) void this.applySystemPac()
     this.changed()
     return this.view()
   }
@@ -271,10 +393,10 @@ export class VpnService {
       this.rec.clientPid = null
       this.save()
     }
-    if (this.deps.registry) {
+    const sp = this.deps.systemProxy
+    if (sp) {
       try {
-        const now = await this.deps.registry.read('AutoConfigURL')
-        if (isOurPac(now)) await restorePac(this.deps.registry, this.rec.savedProxy)
+        if ((await sp.read()).ours) await sp.restore(this.rec.savedProxy)
       } catch (e) {
         this.deps.log(`VPN: не удалось вернуть системный прокси: ${(e as Error).message}`)
       }
@@ -287,7 +409,8 @@ export class VpnService {
   }
 
   async connect(): Promise<VpnView> {
-    if (!this.link()) {
+    const link = this.link()
+    if (!link) {
       this.lastError = 'Нет ссылки hysteria2:// — вставьте её в настройках VPN'
       this.status = 'error'
       this.changed()
@@ -296,6 +419,10 @@ export class VpnService {
     this.enabled = true
     this.attempt = 0
     this.lastError = null
+    this.wasConnected = false
+    this.yielded = false
+    this.note(`Подключение к ${link.host}${link.hop ? ` (порты ${link.hop})` : `:${link.port}`}`)
+    if (link.pinSHA256) this.note('В ссылке есть pinSHA256: sing-box его не понимает, сертификат проверяется обычным способом')
     try {
       await this.ensurePorts()
     } catch (e) {
@@ -342,13 +469,18 @@ export class VpnService {
   }
 
   async disconnect(): Promise<VpnView> {
+    const was = this.enabled
     this.enabled = false
     this.cancelRetry()
     this.stopProbe()
     this.stopClient()
     await this.removeSystemPac()
+    this.sitesState = 'off'
+    this.sitesNote = null
     this.latencyMs = null
+    this.retry = null
     this.status = 'off'
+    if (was) this.note('Отключено')
     this.changed()
     return this.view()
   }
@@ -358,6 +490,7 @@ export class VpnService {
     this.enabled = false
     this.cancelRetry()
     this.stopProbe()
+    this.stopWatch()
     this.stopClient()
     await this.removeSystemPac()
     this.pac?.server.close()
@@ -366,6 +499,7 @@ export class VpnService {
 
   private async restartClient(): Promise<void> {
     this.cancelRetry()
+    this.stopProbe()
     this.stopClient()
     this.attempt = 0
     this.startClient()
@@ -374,98 +508,171 @@ export class VpnService {
   private startClient(): void {
     const link = this.link()
     if (!link || !this.ports || !this.enabled) return
-    this.status = this.status === 'connected' || this.status === 'reconnecting' ? 'reconnecting' : 'connecting'
+    this.status = this.wasConnected ? 'reconnecting' : 'connecting'
+    this.started = false
+    this.probeState = 'none'
     this.changed()
 
-    const dir = join(this.deps.dir, 'vpn')
-    let configPath: string
-    try {
-      mkdirSync(dir, { recursive: true })
-      configPath = join(dir, `client-${randomBytes(6).toString('hex')}.json`)
-      writeFileSync(configPath, JSON.stringify(clientConfig(link, this.ports)), { mode: 0o600 })
-    } catch (e) {
-      this.fail(`Не удалось записать конфиг клиента: ${(e as Error).message}`)
+    const binary = this.deps.binaryPath()
+    if (!(this.deps.binaryExists ?? existsSync)(binary)) {
+      this.fail('Не найден sing-box — переустановите Qclod')
       return
     }
-    this.configPath = configPath
-
     let child: ClientProcess
     try {
-      child = (this.deps.spawnClient ?? nodeSpawnClient)(this.deps.binaryPath(), configPath)
+      child = (this.deps.spawnClient ?? nodeSpawnClient)(binary, JSON.stringify(singBoxConfig(link, this.ports)))
     } catch (e) {
-      this.dropConfig()
-      this.fail(`Клиент Hysteria2 не запустился: ${(e as Error).message}`)
+      this.fail(`sing-box не запустился: ${(e as Error).message}`)
       return
     }
     this.child = child
     this.rec.clientPid = child.pid ?? null
     this.save()
+    this.note(`sing-box запущен: Claude — 127.0.0.1:${this.ports.http}, приложения — 127.0.0.1:${this.ports.socks}`)
 
     child.onLine((line) => {
       if (this.child !== child) return
-      // The client has read its config by its first line: the secrets leave the disk.
-      this.dropConfig()
-      if (/connected to server/i.test(line)) this.onConnected()
-      const reason = logReason(line)
-      if (reason) {
-        this.lastError = reason
-        this.deps.log(`VPN: ${reason}`)
-        this.changed()
+      const p = parseLogLine(line)
+      if (!p || NOISE.test(p.text)) return
+      this.note(`${p.level === 'INFO' ? '' : `${p.level} `}${p.text}`)
+      if (/sing-box started/.test(p.text)) this.onStarted()
+      if (p.level === 'ERROR' || p.level === 'FATAL' || p.level === 'PANIC') {
+        this.lastClientError = { text: p.text, at: this.now() }
+        if (p.level !== 'ERROR') {
+          this.lastError = friendlyReason(p.text)
+          this.deps.log(`VPN: ${p.text.slice(0, 300)}`)
+          this.changed()
+        }
       }
     })
     child.onExit((code) => {
       if (this.child !== child) return
       this.child = null
-      this.dropConfig()
+      this.started = false
       this.rec.clientPid = null
       this.save()
       this.stopProbe()
       this.latencyMs = null
+      this.note(`sing-box завершился (код ${code ?? '—'})`)
       if (!this.enabled) return
-      if (!this.lastError) this.lastError = `Клиент Hysteria2 завершился (код ${code ?? '—'})`
+      if (!this.lastError) this.lastError = `sing-box завершился (код ${code ?? '—'})`
+      if (/не найден sing-box/i.test(this.lastError)) {
+        this.status = 'error'
+        this.changed()
+        return
+      }
       // A port taken by someone else: new ports on the next try.
-      if (/address already in use|bind/i.test(this.lastError)) {
+      if (/занят/.test(this.lastError)) {
         this.ports = null
         this.portsReady = null
       }
       this.status = 'reconnecting'
-      this.changed()
-      const delay = backoffMs(this.attempt++)
-      this.retryTimer = this.setT(() => {
-        this.retryTimer = null
-        if (!this.enabled) return
+      this.scheduleRetry(() => {
         if (!this.ports) void this.connect()
         else this.startClient()
-      }, delay)
+      })
     })
   }
 
-  private onConnected(): void {
-    this.status = 'connected'
-    this.attempt = 0
-    this.lastError = null
+  private scheduleRetry(fn: () => void): void {
+    const delay = backoffMs(this.attempt++)
+    this.retry = { attempt: this.attempt, at: this.now() + delay }
     this.changed()
-    if (!this.pacApplied) void this.applySystemPac()
-    void this.measure()
-    if (!this.probeTimer) {
-      this.probeTimer = setInterval(() => void this.measure(), 60_000)
-      this.probeTimer.unref?.()
-    }
+    this.cancelRetry()
+    this.retryTimer = this.setT(() => {
+      this.retryTimer = null
+      this.retry = null
+      if (this.enabled) fn()
+    }, delay)
   }
 
-  private async measure(): Promise<void> {
-    if (!this.ports || this.status !== 'connected') return
+  /** The client listens: the tunnel itself is known only once a request goes through it. */
+  private onStarted(): void {
+    this.started = true
+    void this.probeNow()
+  }
+
+  /** One check of the tunnel; its result sets the state; the next one is scheduled. */
+  async probeNow(): Promise<void> {
+    if (!this.ports || !this.started || !this.enabled) return
+    const port = this.ports.http
+    this.stopProbe()
+    const since = this.now()
+    let ms: number | null = null
     try {
-      this.latencyMs = await (this.deps.probe ?? probeThrough)(this.ports.http)
+      ms = await (this.deps.probe ?? probeThrough)(port)
     } catch {
-      this.latencyMs = null
+      ms = null
+    }
+    if (!this.enabled || !this.started || this.ports?.http !== port) return
+    if (ms !== null) {
+      const first = this.probeState !== 'ok'
+      this.probeState = 'ok'
+      this.latencyMs = ms
+      this.attempt = 0
+      this.retry = null
+      this.lastError = null
+      this.status = 'connected'
+      this.wasConnected = true
+      if (first) {
+        this.note(`Туннель работает: api.anthropic.com за ${ms} мс`)
+        void this.syncSites(false)
+      }
+      this.changed()
+      this.probeTimer = this.setT(() => void this.probeNow(), PROBE_EVERY_MS)
+      return
+    }
+    const recent = this.lastClientError && this.lastClientError.at >= since - 1000 ? this.lastClientError.text : null
+    const reason = recent ? friendlyReason(recent) : 'Сервер не отвечает — проверьте сеть'
+    if (this.probeState !== 'failing' || this.lastError !== reason) this.note(`Проверка не прошла: ${reason}`)
+    this.probeState = 'failing'
+    this.latencyMs = null
+    this.lastError = reason
+    // A refused password does not fix itself: an error, still tried now and then (a new link restarts at once).
+    this.status = /не принял пароль/.test(reason) ? 'error' : this.wasConnected ? 'reconnecting' : 'connecting'
+    const delay = backoffMs(this.attempt++)
+    this.retry = { attempt: this.attempt, at: this.now() + delay }
+    this.changed()
+    this.probeTimer = this.setT(() => void this.probeNow(), delay)
+  }
+
+  /** «Проверить»: the delay to api.anthropic.com and the exit address through the tunnel, and Qclod's own address. */
+  async check(): Promise<VpnCheck> {
+    const at = this.now()
+    if (!this.enabled || !this.ports || !this.started) {
+      this.lastCheck = { at, anthropicMs: null, tunnelIp: null, directIp: null, error: 'VPN не подключён' }
+      this.changed()
+      return this.lastCheck
+    }
+    const port = this.ports.http
+    const [ms, tip, dip] = await Promise.allSettled([
+      (this.deps.probe ?? probeThrough)(port),
+      (this.deps.ipThrough ?? ipThroughProxy)(port),
+      (this.deps.ipDirect ?? ipDirect)()
+    ])
+    const val = <T>(r: PromiseSettledResult<T>): T | null => (r.status === 'fulfilled' ? r.value : null)
+    const anthropicMs = val(ms)
+    const tunnelIp = val(tip)
+    const directIp = val(dip)
+    let error: string | null = null
+    if (anthropicMs === null) error = this.lastError ?? 'api.anthropic.com не отвечает через туннель'
+    else if (tunnelIp === null) error = 'Не удалось узнать внешний адрес через туннель'
+    this.lastCheck = { at, anthropicMs, tunnelIp, directIp, error }
+    this.note(
+      `Проверка: api.anthropic.com ${anthropicMs ?? '—'} мс, адрес через туннель ${tunnelIp ?? '—'}, без туннеля ${directIp ?? '—'}`
+    )
+    if (anthropicMs !== null) {
+      this.latencyMs = anthropicMs
+      if (this.status !== 'connected') void this.probeNow()
     }
     this.changed()
+    return this.lastCheck
   }
 
   private fail(reason: string): void {
     this.lastError = reason
     this.status = 'error'
+    this.note(`Ошибка: ${reason}`)
     this.deps.log(`VPN: ${reason}`)
     this.changed()
   }
@@ -473,18 +680,12 @@ export class VpnService {
   private stopClient(): void {
     const c = this.child
     this.child = null
+    this.started = false
     c?.kill()
-    this.dropConfig()
     if (this.rec.clientPid !== null) {
       this.rec.clientPid = null
       this.save()
     }
-  }
-
-  private dropConfig(): void {
-    if (!this.configPath) return
-    rmSync(this.configPath, { force: true })
-    this.configPath = null
   }
 
   private cancelRetry(): void {
@@ -493,11 +694,59 @@ export class VpnService {
   }
 
   private stopProbe(): void {
-    if (this.probeTimer) clearInterval(this.probeTimer)
+    if (this.probeTimer !== null) this.clearT(this.probeTimer)
     this.probeTimer = null
   }
 
-  // ---- the system PAC (Windows) ----
+  private stopWatch(): void {
+    if (this.watchTimer) clearInterval(this.watchTimer)
+    this.watchTimer = null
+  }
+
+  // ---- the system PAC: «Claude + сайты» ----
+
+  /**
+   * Puts the sites in step with the mode. `asked` — the person's own click:
+   * it may take the setting back after another program had it.
+   */
+  private async syncSites(asked: boolean): Promise<void> {
+    const want = this.enabled && this.rec.mode === 'sites'
+    if (!want) {
+      await this.removeSystemPac()
+      this.stopWatch()
+      this.sitesState = 'off'
+      this.sitesNote = null
+      this.changed()
+      return
+    }
+    if (this.status !== 'connected' && !this.pacApplied) return // set once the tunnel works
+    if (!asked && (this.pacApplied || this.yielded)) return
+    this.yielded = false
+    const sp = this.deps.systemProxy
+    if (!sp) {
+      this.sitesState = 'unsupported'
+      this.sitesNote = 'Здесь системный прокси не настраивается — через VPN работает только Claude'
+      this.changed()
+      return
+    }
+    try {
+      const now = await sp.read()
+      if (now.foreignPac) {
+        this.sitesState = 'blocked'
+        this.sitesNote = 'У вас уже настроен системный прокси (другой VPN) — сайты через Qclod VPN недоступны, Claude работает'
+        this.note(`Системный прокси: уже стоит чужой PAC (${now.foreignPac}) — сайты не включены, его не трогаем`)
+        this.changed()
+        return
+      }
+      this.other = now.other
+      await this.applySystemPac()
+    } catch (e) {
+      this.sitesState = 'unsupported'
+      this.sitesNote = 'Система не дала поменять прокси — через VPN работает только Claude'
+      this.note(`Системный прокси: ${(e as Error).message}`)
+      this.changed()
+    }
+  }
 
   private async pacServer(): Promise<number> {
     if (this.pac) return this.pac.port
@@ -506,11 +755,8 @@ export class VpnService {
         res.writeHead(404).end()
         return
       }
-      res.writeHead(200, {
-        'Content-Type': 'application/x-ns-proxy-autoconfig',
-        'Cache-Control': 'no-store'
-      })
-      res.end(pacScript(this.rec.sites, this.ports.http))
+      res.writeHead(200, { 'Content-Type': 'application/x-ns-proxy-autoconfig', 'Cache-Control': 'no-store' })
+      res.end(pacScript(this.rec.sites, this.ports.socks, this.other))
     })
     const port = await new Promise<number>((resolve, reject) => {
       server.once('error', reject)
@@ -523,29 +769,87 @@ export class VpnService {
     return port
   }
 
+  /** The PAC's address (a new version when its content changed, so the system reads it again). */
+  pacUrl(): string | null {
+    return this.pac ? `http://127.0.0.1:${this.pac.port}${PAC_PATH}?v=${this.pacVersion}` : null
+  }
+
   private async applySystemPac(): Promise<void> {
-    const reg = this.deps.registry
-    if (!reg || !this.enabled) return
+    const sp = this.deps.systemProxy
+    if (!sp || !this.enabled || this.rec.mode !== 'sites') return
     try {
-      const port = await this.pacServer()
+      await this.pacServer()
       this.pacVersion += 1
-      const saved = await applyPac(reg, `http://127.0.0.1:${port}${PAC_PATH}?v=${this.pacVersion}`, this.rec.savedProxy)
-      this.rec.savedProxy = saved
+      this.rec.savedProxy = await sp.apply(this.pacUrl()!, this.rec.savedProxy)
       this.pacApplied = true
       this.save()
+      this.sitesState = 'on'
+      this.sitesNote = this.other
+        ? `Остальное — как было: через прокси ${describeOther(this.other)} (другой VPN)`
+        : null
+      this.note(`Сайты через VPN включены (${this.rec.sites.length})${this.other ? `, остальное — через ${describeOther(this.other)}` : ''}`)
+      this.startWatch()
+      this.changed()
     } catch (e) {
+      this.sitesState = 'unsupported'
+      this.sitesNote = 'Система не дала поменять прокси — через VPN работает только Claude'
+      this.note(`Системный прокси: ${(e as Error).message}`)
       this.deps.log(`VPN: не удалось включить сайты через VPN: ${(e as Error).message}`)
+      this.changed()
+    }
+  }
+
+  private startWatch(): void {
+    if (this.watchTimer) return
+    this.watchTimer = setInterval(() => void this.watchSystemProxy(), WATCH_EVERY_MS)
+    this.watchTimer.unref?.()
+  }
+
+  /**
+   * Another program changed the system proxy while ours is set: no fight.
+   * Ours replaced or removed — we step back (and do not give anything back later);
+   * its manual proxy changed under our PAC — the rest now goes to the new one.
+   */
+  async watchSystemProxy(): Promise<void> {
+    const sp = this.deps.systemProxy
+    if (!sp || !this.pacApplied) return
+    let now
+    try {
+      now = await sp.read()
+    } catch {
+      return
+    }
+    if (!this.pacApplied) return
+    if (!now.ours) {
+      this.pacApplied = false
+      this.yielded = true
+      this.rec.savedProxy = null
+      this.save()
+      this.stopWatch()
+      this.sitesState = 'blocked'
+      this.sitesNote =
+        'Другая программа сменила системный прокси — сайты через Qclod VPN выключены, Claude работает. «Claude + сайты» — включить снова'
+      this.note(`Системный прокси сменила другая программа${now.foreignPac ? ` (${now.foreignPac})` : ''} — уступаем`)
+      this.changed()
+      return
+    }
+    if (JSON.stringify(now.other) !== JSON.stringify(this.other)) {
+      this.other = now.other
+      this.note(now.other ? `Другой VPN включил прокси ${describeOther(now.other)} — остальное пойдёт через него` : 'Прокси другого VPN выключен — остальное напрямую')
+      await this.applySystemPac()
     }
   }
 
   private async removeSystemPac(): Promise<void> {
-    const reg = this.deps.registry
-    if (!reg || !this.pacApplied) return
+    const sp = this.deps.systemProxy
+    this.stopWatch()
+    if (!sp || !this.pacApplied) return
     try {
-      await restorePac(reg, this.rec.savedProxy)
+      await sp.restore(this.rec.savedProxy)
       this.rec.savedProxy = null
       this.pacApplied = false
       this.save()
+      this.note('Системный прокси возвращён как был')
     } catch (e) {
       this.deps.log(`VPN: не удалось вернуть системный прокси: ${(e as Error).message}`)
     }

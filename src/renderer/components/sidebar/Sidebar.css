@@ -541,3 +541,57 @@
 .vpn-pop-item:hover:not(:disabled) {
   background: var(--hover-fill);
 }
+
+/* 1.0.3: the mode in one click — in this menu and in the «VPN» section. */
+.vpn-pop-mode {
+  padding: 2px var(--space-1) var(--space-1);
+}
+
+.vpn-pop-warn {
+  padding: 0 var(--space-2) var(--space-1);
+  color: var(--status-warn);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.vpn-pop-sep {
+  height: 1px;
+  margin: 2px var(--space-1);
+  background: var(--border);
+}
+
+.vpn-mode {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.vpn-mode-item {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+
+.vpn-mode-item:hover:not(.is-on) {
+  background: var(--hover-fill);
+  color: var(--text);
+}
+
+.vpn-mode-item.is-on {
+  background: var(--accent-fill-strong);
+  color: var(--text);
+}

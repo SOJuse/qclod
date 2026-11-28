@@ -112,7 +112,8 @@ test('история в боковой панели: «Начать заново
     const err = win.locator('[data-testid="sidebar"] [data-state="error"]')
     await expect(err).toBeVisible({ timeout: 15000 })
     await win.keyboard.press('Control+K')
-    await win.locator('[data-testid="action-query"]').fill('перезапустить')
+    // 1.0.3: «Перезапустить сессию» continues the same conversation; a new session is «Начать заново».
+    await win.locator('[data-testid="action-query"]').fill('начать заново')
     await win.keyboard.press('Enter')
     await expect(win.locator('[data-testid="sidebar-session"]')).toHaveCount(1, { timeout: 15000 })
     await expect(err).toHaveCount(0)

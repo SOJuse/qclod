@@ -208,6 +208,12 @@ export interface FakeScript {
    * interrupt() ignores `cancelQueued`, its receipt has `stillQueued` and no `cancelled`.
    */
   cancelQueuedOnInterrupt?: boolean
+  /**
+   * An interrupted turn hands out Esc's «[Request interrupted by user]» as a
+   * plain user message (no origin, no isSynthetic, no isReplay) right before
+   * its `result` — live capture, CLI 2.1.317.
+   */
+  interruptMarker?: boolean
   /** A `cancelled` frame for a message that is not ours, `afterMs` after the first send with a uuid. */
   phoneCancel?: { afterMs: number; uuid: string }
   canUseTool?: (

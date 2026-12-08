@@ -262,6 +262,49 @@ test('↑ приносит прошлое сообщение, ↓ возвращ
   }
 })
 
+test('прерывание: маркер CLI — не пузырь «с телефона» и не строка истории ↑', async () => {
+  // Live CLI 2.1.317: Esc's «[Request interrupted by user]» comes out as a
+  // plain user message, before the interrupted turn's result.
+  const { app, profile, win } = await launch({
+    steps: [],
+    interruptMarker: true,
+    turns: [
+      [
+        { kind: 'tool', name: 'Bash', input: { command: 'sleep 30' }, result: 'ok', pauseMs: 1500 },
+        { kind: 'text', text: 'не должно дойти' }
+      ],
+      [{ kind: 'text', text: 'второй ответ' }]
+    ]
+  })
+  try {
+    const input = win.locator('[data-testid="composer-input"]')
+    await input.click()
+    await input.fill('долгая задача')
+    await input.press('Enter')
+    await expect(win.locator('[data-testid="composer-stop"]')).toBeVisible({ timeout: 15000 })
+    await input.press('Escape')
+    await expect(win.locator('[data-testid="composer-send"]')).toBeVisible({ timeout: 15000 })
+    // The next answer comes after the interrupted turn's last frame: the marker is in by then.
+    await input.fill('ещё')
+    await input.press('Enter')
+    const ribbon = win.locator('[data-testid="ribbon"]')
+    await expect(ribbon).toContainText('второй ответ', { timeout: 15000 })
+    await expect(ribbon).not.toContainText('не должно дойти')
+    await expect(ribbon).not.toContainText('Request interrupted')
+    await expect(win.locator('[data-testid="user-from-phone"]')).toHaveCount(0)
+    await expect(win.locator('[data-testid="ribbon-user"]')).toHaveCount(2)
+
+    await input.press('ArrowUp')
+    await expect(input).toHaveValue('ещё')
+    await input.press('ArrowUp')
+    await expect(input).toHaveValue('долгая задача')
+    await input.press('ArrowUp')
+    await expect(input).toHaveValue('долгая задача')
+  } finally {
+    await close(app, profile)
+  }
+})
+
 test('команда, отправленная из списка, тоже вспоминается по ↑', async () => {
   const { app, profile, win } = await launch({ steps: [], nextTurn: [] })
   try {

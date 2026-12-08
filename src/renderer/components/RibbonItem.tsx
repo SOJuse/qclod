@@ -11,6 +11,8 @@ import { ToolGroup } from './ToolGroup'
 import { QuestionCard } from './cards/QuestionCard'
 import { NO_STEPS, SubagentCard } from './SubagentCard'
 import { ToolCard } from './ToolCard'
+import { AttachmentCard, TextGallery } from './attachments/AttachmentCard'
+import { attachmentsOf, imagePathsInText } from '../../shared/attachments'
 import { Markdown } from '../markdown/Markdown'
 import { AgentMessage } from './agents/AgentMessage'
 import { CopyButton } from './CopyButton'
@@ -191,6 +193,12 @@ function StaleQuestion({
   )
 }
 
+/** Pictures the answer names by path: a gallery under the text, for the files that exist. */
+function AgentTextPictures({ text, tabId }: { text: string; tabId: string }): JSX.Element | null {
+  const paths = useMemo(() => imagePathsInText(text), [text])
+  return paths.length > 0 ? <TextGallery paths={paths} tabId={tabId} /> : null
+}
+
 /**
  * One row of the conversation.
  *
@@ -292,6 +300,7 @@ export function RibbonRow({
         return (
           <div className={`row-agent${item.streaming ? ' is-streaming' : ''}`}>
             <Markdown text={item.text} tabId={tabId} streaming={item.streaming} />
+            {!item.streaming && <AgentTextPictures text={item.text} tabId={tabId} />}
             {!item.streaming && item.text.trim() !== '' && (
               <CopyButton
                 text={item.text}
@@ -306,7 +315,10 @@ export function RibbonRow({
       case 'thinking':
         return <ThinkingRow item={item} />
 
-      case 'tool':
+      case 'tool': {
+        const sent = attachmentsOf(item)
+        return sent ? <AttachmentCard set={sent} tabId={tabId} /> : <ToolCard item={item} cwd={cwd} tabId={tabId} />
+      }
       case 'toolError':
         return <ToolCard item={item} cwd={cwd} tabId={tabId} />
 

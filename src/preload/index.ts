@@ -37,6 +37,7 @@ import type {
   ServerView,
   SshPrompt,
   SshPromptAnswer,
+  FilePreview,
   ViewerContent,
   // этап 7
   CommitResult,
@@ -314,6 +315,9 @@ const api = {
   /** A file for the viewer, here or on the tab's server. */
   readForViewer: (source: FileSource, tabId: TabId, path: string): Promise<ViewerContent> =>
     ipcRenderer.invoke(CHANNELS.viewerRead, source, tabId, path),
+  /** A local file for a card: its size and a thumbnail (≤ 512 px) made by main. */
+  previewFile: (tabId: TabId, path: string): Promise<FilePreview> =>
+    ipcRenderer.invoke(CHANNELS.filesPreview, tabId, path),
   /** A server's file, downloaded and opened with the default program. */
   downloadAndOpen: (tabId: TabId, path: string): Promise<'opened' | 'revealed' | null> =>
     ipcRenderer.invoke(CHANNELS.viewerDownloadOpen, tabId, path),

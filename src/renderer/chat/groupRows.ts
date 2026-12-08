@@ -1,3 +1,4 @@
+import { attachmentsOf } from '../../shared/attachments'
 import { plural } from '../../shared/format'
 import { toolCategory, type ToolCategory } from '../../shared/toolCategory'
 import type { RibbonItem } from '../../shared/types'
@@ -27,6 +28,8 @@ function isCall(item: RibbonItem): item is Call {
 
 function groupCategory(item: RibbonItem): ToolCategory | null {
   if (!isCall(item)) return null
+  // What the agent hands over is shown at once, never folded away.
+  if (attachmentsOf(item) !== null) return null
   const category = toolCategory(item.name)
   return GROUPED.has(category) ? category : null
 }

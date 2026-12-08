@@ -98,7 +98,14 @@ export interface ToolCallData {
   startedAt?: number
   /** How long it ran, measured from the card to its result. */
   durationMs?: number
+  /** Pictures the result carried (image blocks), as data URLs: what the agent showed. */
+  images?: Array<{ mediaType: string; dataUrl: string }>
 }
+
+/** What main says of a file a card shows: its size, and a small picture when it is one. */
+export type FilePreview =
+  | { kind: 'ok'; size: number; thumb?: { dataUrl: string; width: number; height: number } }
+  | { kind: 'error'; message: string }
 
 /** A subagent can also fail, be stopped, or be left running when the session ended. */
 export type SubagentState = 'running' | 'done' | 'failed' | 'stopped' | 'unfinished'

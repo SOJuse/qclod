@@ -57,7 +57,7 @@ const LANGUAGES: Record<string, string> = {
 }
 
 /** By signature first: an extension can lie, the first bytes rarely do. */
-function imageType(head: Buffer): string | null {
+export function imageType(head: Buffer): string | null {
   if (head.length >= 8 && head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
     return 'image/png'
   }

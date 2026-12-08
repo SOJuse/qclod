@@ -54,6 +54,7 @@ export const CHANNELS = Object.freeze({
   filesReveal: 'files:reveal',
   filesOpenInEditor: 'files:openInEditor',
   filesPrepareImage: 'files:prepareImage',
+  filesPreview: 'files:preview',
 
   windowMinimize: 'window:minimize',
   windowMaximize: 'window:maximize',
@@ -281,6 +282,7 @@ export const INVOKE_CHANNELS: readonly ChannelName[] = Object.freeze([
   CHANNELS.serversLoginCode,
   CHANNELS.serversUpdateRelay,
   CHANNELS.viewerRead,
+  CHANNELS.filesPreview,
   CHANNELS.viewerDownloadOpen,
   CHANNELS.filesUploadRemote,
   CHANNELS.terminalOpen,

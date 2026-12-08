@@ -8,10 +8,12 @@ import type {
   SubagentItem,
   SubagentState,
   TodoItem,
+  ToolCallData,
   ToolState
 } from './types'
 import { clipForView, clipText } from './clip'
 import { clip, lines } from './format'
+import { inlineImagesOf } from './attachments'
 import { parseRelayInstruction } from './relayText'
 
 /**
@@ -1199,7 +1201,7 @@ export class RibbonBuilder {
       }
       const name = item.kind === 'tool' ? item.name : ''
       const target = item.kind === 'tool' ? item.target : ''
-      const call = item.kind === 'tool' ? this.callResult(item, result) : {}
+      const call = item.kind === 'tool' ? this.callResult(item, result, inlineImagesOf(block['content'])) : {}
       const replacement: RibbonItem = {
         kind: 'toolError',
         id: item.id,
@@ -1259,7 +1261,7 @@ export class RibbonBuilder {
     }
 
     if (item.kind === 'tool') {
-      const call = this.callResult(item, result)
+      const call = this.callResult(item, result, inlineImagesOf(block['content']))
       item.state = 'done'
       item.summary = toolSummary(item.name, whole)
       item.detail = text
@@ -1277,9 +1279,11 @@ export class RibbonBuilder {
    */
   private callResult(
     item: Extract<RibbonItem, { kind: 'tool' }>,
-    result: unknown
-  ): { output?: unknown; durationMs?: number } {
-    const call: { output?: unknown; durationMs?: number } = {}
+    result: unknown,
+    images: Array<{ mediaType: string; dataUrl: string }> = []
+  ): Pick<ToolCallData, 'output' | 'durationMs' | 'images'> {
+    const call: Pick<ToolCallData, 'output' | 'durationMs' | 'images'> = {}
+    if (images.length > 0) call.images = images
     if (result !== undefined && result !== null) call.output = clipOutput(result)
     if (item.startedAt !== undefined) {
       const measured = this.now() - item.startedAt

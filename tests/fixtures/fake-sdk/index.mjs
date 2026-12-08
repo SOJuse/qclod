@@ -14,7 +14,7 @@
  * @typedef {{kind:'text', text:string}} TextStep
  * @typedef {{kind:'textStream', pieces:string[], pauseMs?:number}} TextStreamStep
  * @typedef {{kind:'thinking', text?:string, ms?:number}} ThinkingStep
- * @typedef {{kind:'tool', name:string, input?:object, result?:string, output?:object, pauseMs?:number}} ToolStep
+ * @typedef {{kind:'tool', name:string, input?:object, result?:string|object[], output?:object, pauseMs?:number}} ToolStep
  * @typedef {{kind:'toolRunning', name:string, input?:object}} ToolRunningStep
  * @typedef {{kind:'toolError', name:string, input?:object, error:string, output?:object}} ToolErrorStep
  * @typedef {{kind:'askPermission', name:string, input?:object, echo?:boolean}} AskPermissionStep

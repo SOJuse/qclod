@@ -97,6 +97,8 @@ export class AutonomyCore {
   // crashes
   private crashes: number[] = []
   private continueOnUp = false
+  /** Учётки: the chat moved to another account at a limit; its new process carries on with «продолжай». */
+  private continueOnSwitch = false
   /** The person wrote while no process was up: their message, not «продолжай», carries on. */
   private personWhileDown = false
   private gaveUp: AutonomyView['gaveUp'] = null
@@ -179,6 +181,7 @@ export class AutonomyCore {
         // A message, an answer or «Стоп»: how this turn ends is theirs, not a limit to wait out.
         this.turn = { rejected: null, errored: false }
         this.continueOnUp = false
+        this.continueOnSwitch = false
         if (!this.alive) this.personWhileDown = true
         this.continuesWithoutPerson = 0
         this.gaveUp = null
@@ -186,6 +189,13 @@ export class AutonomyCore {
         break
       case 'processUp':
         this.onProcessUp(input.carried, input.clean === true)
+        break
+      case 'switchFailed':
+        // Учётки: the move did not happen — the limit is waited out here, as before accounts.
+        if (!this.continueOnSwitch) break
+        this.continueOnSwitch = false
+        this.continuesWithoutPerson = Math.max(0, this.continuesWithoutPerson - 1)
+        this.startLimitWait(input.resetsAt, input.weekly, false)
         break
       case 'processDied':
         this.onProcessDied(input.cause)
@@ -268,7 +278,8 @@ export class AutonomyCore {
       // Waiting out a limit is still work to carry on after a restart. And a
       // process that is only now coming up on a restore says idle before the
       // first processUp: that is no end of the work being restored.
-      if (!this.limitWait && !this.restore) this.setRecord({ working: undefined })
+      // A move to another account at a limit (учётки) is carried on in the next process too.
+      if (!this.limitWait && !this.restore && !this.continueOnSwitch) this.setRecord({ working: undefined })
     }
   }
 
@@ -317,6 +328,8 @@ export class AutonomyCore {
 
     const crashContinue = this.continueOnUp
     this.continueOnUp = false
+    const switchContinue = this.continueOnSwitch
+    this.continueOnSwitch = false
     const spoke = this.personWhileDown
     this.personWhileDown = false
     // The person's own messages handed over to the new process say more than
@@ -339,7 +352,8 @@ export class AutonomyCore {
       }
       return
     }
-    if (crashContinue) this.command({ type: 'sendContinue', reason: 'crash' })
+    if (switchContinue) this.command({ type: 'sendContinue', reason: 'limit' })
+    else if (crashContinue) this.command({ type: 'sendContinue', reason: 'crash' })
   }
 
   /**
@@ -398,12 +412,23 @@ export class AutonomyCore {
     }
   }
 
-  private startLimitWait(resetsAt: number | null, weekly: boolean): void {
+  private startLimitWait(resetsAt: number | null, weekly: boolean, maySwitch = true): void {
     if (this.continuesWithoutPerson >= LIMIT_CONTINUES_MAX) {
       this.limitWait = null
       this.gaveUp = 'limits'
       this.setRecord({ working: undefined, limitUntil: undefined })
       this.notice({ kind: 'limitGaveUp' })
+      return
+    }
+    // Учётки: another account can take the work now — the chat moves there and
+    // its new process is told «продолжай»; that counts as a carry-on without the
+    // person, so accounts that all run out end in the same «больше сам не продолжит».
+    if (maySwitch && this.options.canSwitchAccount?.({ resetsAt, weekly }) === true) {
+      this.limitWait = null
+      this.continueOnSwitch = true
+      this.continuesWithoutPerson += 1
+      this.setRecord({ working: true, limitUntil: undefined })
+      this.command({ type: 'switchAccount', resetsAt, weekly })
       return
     }
     const now = this.now()

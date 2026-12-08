@@ -35,6 +35,9 @@ describe('проверка релизной сборки на тестовые �
       '__qclodShellLog',
       '__qclodLoginOpens',
       '__qclodRealAgentStarts',
+      // учётки: the fake profiles' login and what each agent process was started with.
+      'QCLOD_FAKE_ACCOUNTS_IN',
+      '__qclodAgentStarts',
       '__qclodUpdateRestarts',
       '__qclodHasSession',
       'Тестовая сборка не запускает',

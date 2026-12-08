@@ -37,7 +37,15 @@ export class AgentSessionManager {
 
   /** `seed`: what the tab already shows, for the session to carry on from. */
   /** `server` (stage 6): the chat runs on that server, through its relay. */
-  create(tabId: TabId, cwd: string, overrides: LaunchOverrides, seed?: SessionSeed, server?: TabServer): AgentSession {
+  /** `configDir` (учётки): the profile the chat's Claude Code runs under; absent — the main one. */
+  create(
+    tabId: TabId,
+    cwd: string,
+    overrides: LaunchOverrides,
+    seed?: SessionSeed,
+    server?: TabServer,
+    configDir?: string
+  ): AgentSession {
     const existing = this.sessions.get(tabId)
     if (existing) return existing
 
@@ -57,6 +65,7 @@ export class AgentSessionManager {
         : { disposeTimeoutMs: this.options.disposeTimeoutMs }),
       ...(seed ? { seed } : {}),
       ...(server ? { server: { ...server } } : {}),
+      ...(configDir && !server ? { configDir } : {}),
       ...(this.options.onAlert ? { onAlert: (text: string) => this.options.onAlert!(tabId, text) } : {})
     })
     this.sessions.set(tabId, session)

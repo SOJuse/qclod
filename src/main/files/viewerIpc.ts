@@ -4,7 +4,24 @@ import { splitLineSuffix } from '../../shared/pathCandidates'
 import type { FilePreview, FileSource, ResolvedPath, TabServer, ViewerContent } from '../../shared/types'
 import { downloadRemote, readRemote, type RelayReader } from '../ssh/remoteFiles'
 import { imageType, readLocal } from './viewer'
-import { readFile } from 'node:fs/promises'
+import { open } from 'node:fs/promises'
+
+/** Reads at most max + 1 bytes: a file that grew after stat() or lies about its size is never read whole. */
+export async function readCapped(path: string, max: number): Promise<Buffer | null> {
+  const fh = await open(path, 'r')
+  try {
+    const buf = Buffer.alloc(max + 1)
+    let got = 0
+    while (got < buf.length) {
+      const { bytesRead } = await fh.read(buf, got, buf.length - got, got)
+      if (bytesRead === 0) break
+      got += bytesRead
+    }
+    return got > max ? null : buf.subarray(0, got)
+  } finally {
+    await fh.close()
+  }
+}
 
 /** Longer is no path anyone wrote. */
 const MAX_PATH = 4096
@@ -151,8 +168,11 @@ export function viewerAccess(deps: ViewerDeps) {
       try {
         const info = await stat(path)
         if (info.isDirectory()) return { kind: 'error', message: 'это папка' }
+        // Only a regular file is read: a pipe or a device has no honest size and may never end.
+        if (!info.isFile()) return { kind: 'ok', size: info.size }
         if (info.size > THUMB_SOURCE_MAX || !deps.makeThumb) return { kind: 'ok', size: info.size }
-        const bytes = await readFile(path)
+        const bytes = await readCapped(path, THUMB_SOURCE_MAX)
+        if (!bytes) return { kind: 'ok', size: info.size }
         if (imageType(bytes.subarray(0, 16)) === null) return { kind: 'ok', size: info.size }
         const thumb = deps.makeThumb(bytes, THUMB_SIDE)
         return thumb ? { kind: 'ok', size: info.size, thumb } : { kind: 'ok', size: info.size }

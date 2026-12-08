@@ -51,6 +51,39 @@ test('собранное приложение запускается и подн
 })
 
 /**
+ * The local terminal from the package: node-pty out of asar, and on a Mac its
+ * spawn-helper executable and signed (1.0.3: «posix_spawnp failed»). The
+ * user's own shell ($SHELL -l), not the e2e /bin/sh seam.
+ */
+test('собранное приложение открывает локальный терминал', async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'qclod-packaged-'))
+  const env: Record<string, string> = {
+    ...(process.env as Record<string, string>),
+    QCLOD_USER_DATA: profile,
+    QCLOD_HEADLESS: '1',
+    QCLOD_FAKE_SDK_SCRIPT: JSON.stringify({ steps: [], nextTurn: [{ kind: 'text', text: 'ok' }] })
+  }
+  delete env['QCLOD_E2E_TERMINAL']
+  const app = await electron.launch({ executablePath: exe, args: [], env })
+  try {
+    const win = await app.firstWindow()
+    await win.locator('[data-testid="composer-input"]').waitFor({ timeout: 30000 })
+    await win.locator('[data-testid="open-terminal"]').click()
+    const drawer = win.locator('[data-testid="terminal-drawer"]')
+    await expect(drawer).toBeVisible()
+    await expect(drawer.locator('.xterm-helper-textarea')).toBeFocused({ timeout: 15000 })
+    // On a Mac the shell does the sum, so the text is its output, not the echoed line.
+    const posix = process.platform !== 'win32'
+    await win.keyboard.type(posix ? 'echo qclod-ok-$((6*7))\r' : 'echo qclod-ok\r')
+    await expect(drawer).toContainText(posix ? 'qclod-ok-42' : 'qclod-ok', { timeout: 30000 })
+    await expect(drawer).not.toContainText('posix_spawnp')
+  } finally {
+    await app.close().catch(() => undefined)
+    rmSync(profile, { recursive: true, force: true })
+  }
+})
+
+/**
  * The native voice engine out of asar: the voice process loads
  * sherpa-onnx-node with its own onnxruntime.dll and makes a Silero VAD.
  *   QCLOD_VOICE_SELFTEST=C:\dev\qclod-voice-proto\models\silero_vad.onnx

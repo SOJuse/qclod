@@ -6,6 +6,8 @@
  * pipes the server's terminal stays 80×24 and vim or htop break on a resize.
  */
 import { randomUUID } from 'node:crypto'
+import * as fs from 'node:fs'
+import { dirname, join } from 'node:path'
 import { CHANNELS } from '../../shared/channels'
 import type { TabId } from '../../shared/types'
 import { shq, sshBaseArgs, type SshTarget } from './sshArgs'
@@ -200,8 +202,43 @@ function keep(term: Term, data: string): void {
   }
 }
 
+export interface HelperFs {
+  existsSync(p: string): boolean
+  statSync(p: string): { mode: number }
+  chmodSync(p: string, mode: number): void
+}
+
+/**
+ * Mac/Linux: node-pty starts every shell through its `spawn-helper`, and the
+ * npm package of node-pty 1.1.0 ships it without the executable bit — the
+ * shell then fails with «posix_spawnp failed». The packaged app gets the bit
+ * in build/afterPack.cjs; this sets it where the folder is writable (a
+ * development run, an app the build missed), on the real file outside asar.
+ */
+export function makeSpawnHelperExecutable(ptyEntry: string, fs: HelperFs, platform: NodeJS.Platform): string[] {
+  if (platform === 'win32') return []
+  const root = join(dirname(ptyEntry), '..').replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked')
+  const fixed: string[] = []
+  for (const rel of ['build/Release', 'prebuilds/darwin-arm64', 'prebuilds/darwin-x64']) {
+    const helper = join(root, rel, 'spawn-helper')
+    try {
+      if (!fs.existsSync(helper) || (fs.statSync(helper).mode & 0o111) === 0o111) continue
+      fs.chmodSync(helper, 0o755)
+      fixed.push(helper)
+    } catch {
+      // A read-only bundle: the build's own chmod is what counts there.
+    }
+  }
+  return fixed
+}
+
 /** node-pty, loaded when the first terminal opens: a native module is not needed before. */
 export async function nodePtySpawn(): Promise<TerminalSpawn> {
+  try {
+    makeSpawnHelperExecutable(require.resolve('node-pty'), fs, process.platform)
+  } catch {
+    // node-pty not found: the import below says so.
+  }
   const pty = (await import('node-pty')) as typeof import('node-pty')
   return (file, args, o) => {
     const p = pty.spawn(file, args, {

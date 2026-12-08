@@ -1480,6 +1480,19 @@ export function createFakeSdk(script = {}) {
     state.turnsDone += 1
     // A folded message is done before the result; the starter's frame follows it.
     for (const uuid of ended.folded) yield* announce('completed', uuid)
+    // `interruptMarker`: the CLI writes Esc's marker into the conversation and
+    // hands it out as a plain user message — no origin, no synthetic mark, no
+    // isReplay — right before the result (live capture, CLI 2.1.317, haiku).
+    if (ended.aborted && script.interruptMarker) {
+      yield {
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] },
+        parent_tool_use_id: null,
+        session_id: sessionId,
+        uuid: randomUUID(),
+        timestamp: new Date().toISOString()
+      }
+    }
     const uuids = [ended.starter, ...ended.folded].filter(Boolean)
     yield {
       type: 'result',
@@ -1634,6 +1647,10 @@ export function createFakeSdk(script = {}) {
     },
     /** Only the fake: a turn typed on the phone. */
     typeOnPhone,
+    /** The CLI's /chrome state (get_chrome_dialog): `script.chromeDialog`, or null — the CLI cannot say. */
+    async chromeStatus() {
+      return script.chromeDialog ?? null
+    },
     async interrupt(opts) {
       abortTurn()
       if (!lifecycle) return undefined

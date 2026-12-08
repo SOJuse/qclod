@@ -235,3 +235,49 @@ test('мост потерял связь — значок красный, при
     await close(app, profile)
   }
 })
+
+test('Remote Control на связи, прерывание: маркер CLI — не пузырь «с телефона», ↑ его не приносит', async () => {
+  // Live CLI 2.1.317: Esc's «[Request interrupted by user]» comes out as a
+  // plain user message; with the bridge live it used to be a phone bubble.
+  const { app, profile } = await launch({
+    interruptMarker: true,
+    turns: [
+      [
+        { kind: 'tool', name: 'Bash', input: { command: 'sleep 30' }, result: 'ok', pauseMs: 1500 },
+        { kind: 'text', text: 'не должно дойти' }
+      ],
+      [{ kind: 'text', text: 'второй ответ' }]
+    ]
+  })
+  try {
+    const win = await app.firstWindow()
+    const input = await ready(win)
+    await toggle(win)
+    await expect(win.locator('[data-testid="tab-remote"]')).toHaveAttribute('data-state', 'on')
+
+    await input.click()
+    await input.fill('долгая задача')
+    await input.press('Enter')
+    await expect(win.locator('[data-testid="composer-stop"]')).toBeVisible({ timeout: 15000 })
+    await input.press('Escape')
+    await expect(win.locator('[data-testid="composer-send"]')).toBeVisible({ timeout: 15000 })
+    // The next answer comes after the interrupted turn's last frame: the marker is in by then.
+    await input.fill('ещё')
+    await input.press('Enter')
+    await expect(win.locator('[data-testid="ribbon"]')).toContainText('второй ответ', { timeout: 15000 })
+    const ribbon = win.locator('[data-testid="ribbon"]')
+    await expect(ribbon).not.toContainText('не должно дойти')
+    await expect(ribbon).not.toContainText('Request interrupted')
+    await expect(win.locator('[data-testid="user-from-phone"]')).toHaveCount(0)
+    await expect(win.locator('[data-testid="ribbon-user"]')).toHaveCount(2)
+
+    await input.press('ArrowUp')
+    await expect(input).toHaveValue('ещё')
+    await input.press('ArrowUp')
+    await expect(input).toHaveValue('долгая задача')
+    await input.press('ArrowUp')
+    await expect(input).toHaveValue('долгая задача')
+  } finally {
+    await close(app, profile)
+  }
+})

@@ -102,7 +102,8 @@ const BOOLEAN_SETTINGS = [
   'soundEnabled',
   'closeToTray',
   'panelOpen',
-  'openAtLogin'
+  'openAtLogin',
+  'chrome'
 ] as const
 /** «Авто-да» waits at least a minute and at most an hour before answering by itself. */
 const AUTO_ANSWER_MINUTES_MIN = 1

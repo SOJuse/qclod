@@ -60,6 +60,10 @@ export function createDriverFactory(
           configDir: env?.['CLAUDE_CONFIG_DIR'] ?? null,
           resume: options.resume ?? null
         })
+        // …and the CLI flags it was started with (phone-chrome: --chrome).
+        ;(globalThis as { __qclodAgentArgs?: Record<string, string | null> }).__qclodAgentArgs = {
+          ...(options.extraArgs ?? {})
+        }
       }
       return local(env ? { ...options, env } : options)
     }

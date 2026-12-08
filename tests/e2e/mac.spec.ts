@@ -124,6 +124,7 @@ test('шапка: светофоры, ширины и сплит без наез
     }
     expect(problems).toEqual([])
   } finally {
+    await win.screenshot({ path: join(shots, 'last.png') }).catch(() => undefined)
     await app.close().catch(() => undefined)
     rmSync(profile, { recursive: true, force: true })
   }

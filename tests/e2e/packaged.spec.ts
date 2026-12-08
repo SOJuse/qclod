@@ -65,8 +65,8 @@ test('собранное приложение открывает локальн�
   }
   delete env['QCLOD_E2E_TERMINAL']
   const app = await electron.launch({ executablePath: exe, args: [], env })
+  const win = await app.firstWindow()
   try {
-    const win = await app.firstWindow()
     await win.locator('[data-testid="composer-input"]').waitFor({ timeout: 30000 })
     await win.locator('[data-testid="open-terminal"]').click()
     const drawer = win.locator('[data-testid="terminal-drawer"]')
@@ -78,6 +78,7 @@ test('собранное приложение открывает локальн�
     await expect(drawer).toContainText(posix ? 'qclod-ok-42' : 'qclod-ok', { timeout: 30000 })
     await expect(drawer).not.toContainText('posix_spawnp')
   } finally {
+    await win.screenshot({ path: join('tests', '.artifacts', 'packaged-terminal-last.png') }).catch(() => undefined)
     await app.close().catch(() => undefined)
     rmSync(profile, { recursive: true, force: true })
   }

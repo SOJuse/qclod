@@ -168,6 +168,8 @@ jobs:
         with:
           name: mac-shots
           path: tests/.artifacts/
+          # .artifacts starts with a dot: upload-artifact skips such paths unless told.
+          include-hidden-files: true
           retention-days: 7
           if-no-files-found: ignore
       - run: npm run dist:mac

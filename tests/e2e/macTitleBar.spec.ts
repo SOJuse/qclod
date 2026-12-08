@@ -51,6 +51,7 @@ test('шапка на Mac: ничего не наезжает при 1440, 1100,
       expect(await barProblems(win), `split ${width}px`).toEqual([])
     }
   } finally {
+    await win.screenshot({ path: 'tests/.artifacts/macTitleBar-last.png' }).catch(() => undefined)
     await app.close()
     rmSync(root, { recursive: true, force: true })
   }

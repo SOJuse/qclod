@@ -246,6 +246,17 @@
   text-overflow: ellipsis;
 }
 
+/* Учётки: the chat's account, a quiet word after its title (only with more than one). */
+.tab-account {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
 .tab-status {
   width: 6px;
   height: 6px;

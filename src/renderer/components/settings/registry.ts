@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import type { SettingsSectionDef } from './types'
 import { AboutSection } from './AboutSection'
+import { AccountsSection } from './AccountsSection'
 import { AgentSection } from './AgentSection'
 import { AutonomySection } from './AutonomySection'
 import { NotificationsSection } from './NotificationsSection'
@@ -27,6 +28,8 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   // Voice is Windows-only in 1.0 (G11): isWindows() is window.qclod.platform === 'win32'.
 
   ...(isWindows() ? [{ id: 'voice', title: 'Голос', order: 50, Component: () => createElement(VoiceSection) }] : []),
+  // Учётки: профили Claude Code — рядом с серверами, где тоже свои аккаунты.
+  { id: 'accounts', title: 'Учётки', order: 55, Component: () => createElement(AccountsSection) },
   { id: 'servers', title: 'Серверы', order: 60, Component: ServersSection },
   { id: 'about', title: 'О программе', order: 90, Component: AboutSection }
 ]

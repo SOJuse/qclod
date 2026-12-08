@@ -1,0 +1,33 @@
+/* Учётки: the list in settings, its add form, the chat's account label. */
+
+.account-card .server-card-head {
+  flex-wrap: wrap;
+}
+
+.account-name {
+  font-weight: var(--weight-medium);
+}
+
+.account-state {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.account-state[data-state='out'] {
+  color: var(--status-warn);
+}
+
+.account-add {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin: var(--space-2) 0;
+}
+
+.account-add .field {
+  flex: 1 1 auto;
+  min-width: 0;
+}

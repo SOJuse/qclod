@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Cpu, Gauge, ShieldCheck, Smartphone } from 'lucide-react'
+import { Cpu, Gauge, ShieldCheck, Smartphone, UserRound } from 'lucide-react'
 import { LEVEL_LABEL, LevelIcon } from '../ui/icons'
 import {
   EFFORT_LEVELS,
@@ -30,6 +30,8 @@ interface Props {
   /** Remote Control of this tab, and its switch. */
   remote: RemoteInfo
   onToggleRemote: () => void
+  /** Учётки: the chat's account and the others to move it to; absent — one account only, or a server chat. */
+  account?: { value: string; options: DropdownOption[]; onChange: (accountId: string) => void }
 }
 
 const MODE_NOTE: Partial<Record<PermissionMode, string>> = {
@@ -81,7 +83,7 @@ function limitTitle(key: LimitKey, window: LimitWindow, now: number): string {
  * which a narrow window hides — and context is the one number worth watching
  * while typing.
  */
-export function StatusLine({ tabId, data, started, slot, remote, onToggleRemote }: Props): JSX.Element {
+export function StatusLine({ tabId, data, started, slot, remote, onToggleRemote, account }: Props): JSX.Element {
   // Effort is a property of the chosen model: Opus offers more levels than Sonnet.
   const chosen = data.models.find((m) => m.value === data.model)
   const levels = chosen?.supportedEffortLevels ?? EFFORT_LEVELS
@@ -131,6 +133,17 @@ export function StatusLine({ tabId, data, started, slot, remote, onToggleRemote 
   return (
     <div className="status-line" data-testid="status-line">
       <div className="status-group">
+        {account && (
+          <Dropdown
+            testId="status-account"
+            label="Учётка"
+            title={`Учётка этого чата: ${account.options.find((o) => o.value === account.value)?.label ?? ''} — смена продолжит разговор под другой`}
+            icon={<UserRound size={13} aria-hidden="true" />}
+            value={account.value}
+            options={account.options}
+            onChange={account.onChange}
+          />
+        )}
         <Dropdown
           testId="status-mode"
           label="Режим разрешений"

@@ -36,6 +36,7 @@ import { useSshPrompts } from '../components/servers/sshPromptQueue'
 import { compactNow } from '../input/slash'
 import { reasonOf } from '../ui/StateView'
 import { actionKeys, paletteActionKeepsFocus, resolveAppShortcut, tabAtTarget, type AppActionId } from './shortcuts'
+import { newChatWithAccount, useAccounts } from '../accounts/useAccounts'
 import './App.css'
 
 /** A failed first read of the tabs is asked once more after this long. */
@@ -101,6 +102,8 @@ export function App(): JSX.Element {
   const [serversSheet, setServersSheet] = useState<ServersSheetMode | null>(null)
   const [sshPrompt, answerSshPrompt] = useSshPrompts()
   const servers = useAppStore((s) => s.servers)
+  // Учётки: Ctrl+K «Новый чат с учёткой …».
+  const accountsView = useAccounts()
   const connectSteps = useAppStore((s) => s.connectSteps)
   /** этап 7: Ctrl+K «В разговорах» — the latest answer of the search over past conversations. */
   const [historyText, setHistoryText] = useState<{ query: string; hits: HistoryHit[]; pending: boolean } | null>(null)
@@ -641,7 +644,16 @@ export function App(): JSX.Element {
         const state = useAppStore.getState()
         if (state.activeTabId) state.setPaneLayer(state.activeTabId, layer)
       },
-      loadHistory: (cwd, hostId) => loadProjectHistory(cwd, false, hostId)
+      loadHistory: (cwd, hostId) => loadProjectHistory(cwd, false, hostId),
+      // The active chat's folder when it is a local one; else the folder is asked for.
+      newChatWithAccount: focused((accountId: string) => {
+        const state = useAppStore.getState()
+        const tab = state.tabs.find((t) => t.id === state.activeTabId)
+        if (tab && !tab.server && !tab.missingCwd) return newChatWithAccount(tab.cwd, accountId, activate)
+        void window.qclod.pickFolder().then((picked) => {
+          if (picked) newChatWithAccount(picked, accountId, activate)
+        })
+      })
     }
   }, [activate, newChat, openPast, runAction, focusComposer, loadProjectHistory])
 
@@ -655,6 +667,7 @@ export function App(): JSX.Element {
         filesPending: fileIndexByTab[activeTabId] === undefined,
         commands: withLocalCommands(commandsByTab[activeTabId] ?? []),
         servers,
+        accounts: accountsView.accounts,
         templates,
         hasDraft,
         ...(localTerminalName !== undefined ? { localTerminal: localTerminalName } : {}),
@@ -663,7 +676,7 @@ export function App(): JSX.Element {
         onQuery: onPaletteQuery,
         run: paletteRun
       },
-    [palette, sidebar, activeTabId, fileIndexByTab, commandsByTab, servers, templates, hasDraft, localTerminalName, activeOnServer, historyText, onPaletteQuery, paletteRun]
+    [palette, sidebar, activeTabId, fileIndexByTab, commandsByTab, servers, templates, hasDraft, localTerminalName, activeOnServer, historyText, onPaletteQuery, paletteRun, accountsView]
   )
 
   // Window-level shortcuts, by physical key. The handler is registered once and

@@ -1,6 +1,6 @@
 {
   "name": "qclod",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Desktop shell for the Claude Code CLI",
   "main": "./out/main/index.js",
   "author": "SOJuse",

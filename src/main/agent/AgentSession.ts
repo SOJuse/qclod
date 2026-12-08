@@ -117,6 +117,8 @@ export interface AgentSessionOptions {
   server?: TabServer
   /** Stage 6: a relay notice that asks for a system notification (alertNotification). */
   onAlert?: (text: string) => void
+  /** Учётки: the profile's CLAUDE_CONFIG_DIR; absent — the main profile. */
+  configDir?: string
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -891,6 +893,7 @@ export class AgentSession {
       extraArgs: flags.args,
       resume: resumeId,
       ...(this.options.server ? { server: this.options.server } : {}),
+      ...(this.options.configDir && !this.options.server ? { configDir: this.options.configDir } : {}),
       canUseTool: (toolName, input, opts) => this.onToolPermission(toolName, input, opts)
     }
 

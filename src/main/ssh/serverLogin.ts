@@ -132,10 +132,6 @@ export class ServerLogin {
 
   /** ssh -tt … -- '<claude>' auth login */
   start(target: SshTarget, claudePath: string, askpassEnv: Record<string, string>): void {
-    this.cancel()
-    this.finished = false
-    this.output = ''
-    this.url = null
     const args = [
       ...sshBaseArgs(target, {
         platform: this.deps.platform ?? process.platform,
@@ -147,8 +143,20 @@ export class ServerLogin {
       '--',
       remoteCommand([claudePath, 'auth', 'login'])
     ]
+    this.startCommand(this.deps.sshPath ?? 'ssh', args, sshEnv(askpassEnv))
+  }
+
+  /**
+   * Any `… auth login` in a terminal: the same link, code and outcome. Учётки
+   * run the local claude here, with the profile's CLAUDE_CONFIG_DIR in `env`.
+   */
+  startCommand(file: string, args: string[], env: NodeJS.ProcessEnv): void {
+    this.cancel()
+    this.finished = false
+    this.output = ''
+    this.url = null
     this.deps.onProgress({ state: 'starting' })
-    const pty = this.deps.spawnPty(this.deps.sshPath ?? 'ssh', args, { cols: 120, rows: 40, env: sshEnv(askpassEnv) })
+    const pty = this.deps.spawnPty(file, args, { cols: 120, rows: 40, env })
     this.pty = pty
     pty.onData((data) => {
       if (this.pty !== pty || this.finished) return

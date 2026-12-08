@@ -162,6 +162,14 @@ jobs:
       - run: npx playwright test packaged mac
         env:
           QCLOD_PACKAGED_EXE: dist-e2e/mac-arm64/Qclod.app/Contents/MacOS/Qclod
+      # The real title bar at three widths and in a split (mac.spec.ts), to look at.
+      - if: ${{ always() && !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-shots
+          path: tests/.artifacts/
+          retention-days: 7
+          if-no-files-found: ignore
       - run: npm run dist:mac
       - name: Signature must be ad-hoc
         run: |

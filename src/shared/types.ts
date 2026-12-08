@@ -98,7 +98,14 @@ export interface ToolCallData {
   startedAt?: number
   /** How long it ran, measured from the card to its result. */
   durationMs?: number
+  /** Pictures the result carried (image blocks), as data URLs: what the agent showed. */
+  images?: Array<{ mediaType: string; dataUrl: string }>
 }
+
+/** What main says of a file a card shows: its size, and a small picture when it is one. */
+export type FilePreview =
+  | { kind: 'ok'; size: number; thumb?: { dataUrl: string; width: number; height: number } }
+  | { kind: 'error'; message: string }
 
 /** A subagent can also fail, be stopped, or be left running when the session ended. */
 export type SubagentState = 'running' | 'done' | 'failed' | 'stopped' | 'unfinished'
@@ -375,6 +382,23 @@ export interface PanelData {
   autonomy: AutonomyView
   /** этап 4: what a token costs, for a subagent's estimate; null until the first result. */
   costRates: CostRates | null
+  /** «Связь с Chrome» of a local chat (phone-chrome); absent for a server chat. */
+  chrome?: ChromeInfo
+}
+
+/** Claude in Chrome as the session started it and as the CLI reports it. */
+export interface ChromeInfo {
+  /**
+   * on: started with --chrome; off: the setting is off (or the person's own
+   * --no-chrome); unsupported: this Claude Code does not know the flag.
+   */
+  launch: 'on' | 'off' | 'unsupported'
+  /** The CLI's /chrome state, when it answers: the extension found on this machine. */
+  installed?: boolean
+  /** The session's Claude in Chrome server is up. */
+  connected?: boolean
+  /** Why the CLI would not wire it up: the organization forbids it, or no claude.ai subscription. */
+  blocked?: 'policy' | 'subscription'
 }
 
 // ----------------------------------------------------- stage 3: autonomy
@@ -477,6 +501,8 @@ export interface PersistedTab {
   autonomy?: TabAutonomyRecord
   /** stage 6: the chat runs on a server, through its relay. Kept in tabs.json. */
   server?: TabServer
+  /** Учётки: the Claude Code profile of a local chat; absent — «Основная». Kept in tabs.json. */
+  accountId?: string
 }
 
 export interface TabState extends PersistedTab {
@@ -609,6 +635,12 @@ export interface AppSettings {
   autoAnswerMinutes: number
   /** Start Qclod when Windows starts (an installed build only). */
   openAtLogin: boolean
+  /**
+   * «Связь с Chrome»: a local chat's Claude Code starts with --chrome (Claude
+   * in Chrome) when the CLI knows the flag. Under the SDK the CLI ignores its
+   * own «Enabled by default» — the host has to ask (phone-chrome).
+   */
+  chrome: boolean
   /** Stage 5: voice input — the chosen model and the replacement dictionary. */
   voice: VoiceSettings
   defaults: LaunchOverrides

@@ -1,8 +1,10 @@
+import { stat } from 'node:fs/promises'
 import { isAbsolute, posix, relative, resolve, sep } from 'node:path'
 import { splitLineSuffix } from '../../shared/pathCandidates'
-import type { FileSource, ResolvedPath, TabServer, ViewerContent } from '../../shared/types'
+import type { FilePreview, FileSource, ResolvedPath, TabServer, ViewerContent } from '../../shared/types'
 import { downloadRemote, readRemote, type RelayReader } from '../ssh/remoteFiles'
-import { readLocal } from './viewer'
+import { imageType, readLocal } from './viewer'
+import { readFile } from 'node:fs/promises'
 
 /** Longer is no path anyone wrote. */
 const MAX_PATH = 4096
@@ -19,8 +21,15 @@ export interface ViewerDeps {
   userData: string
   /** fileActions.openPath: a runnable file is shown in its folder, never run. */
   openPath(absPath: string): Promise<'opened' | 'revealed'>
+  /** Shrinks a picture to a small data URL (nativeImage in the app); null when it cannot. */
+  makeThumb?: (bytes: Buffer, maxSide: number) => { dataUrl: string; width: number; height: number } | null
   now?: () => number
 }
+
+/** The longer side of a card's thumbnail. */
+export const THUMB_SIDE = 512
+/** A picture bigger than this is not decoded for a thumbnail. */
+export const THUMB_SOURCE_MAX = 25 * 1024 * 1024
 
 function error(message: string): ViewerContent {
   return { kind: 'error', message }
@@ -121,6 +130,35 @@ export function viewerAccess(deps: ViewerDeps) {
         return await readRemote(await deps.client(source.hostId), path)
       } catch (e) {
         return error(e instanceof Error ? e.message : String(e))
+      }
+    },
+
+    /**
+     * filesPreview: what a card shows of a local file the chat named — its
+     * size and, for a picture, a thumbnail made here, so the window never
+     * receives more than ~512 px. Same right as viewerRead: inside the chat's
+     * folder or found in its text.
+     */
+    async preview(tabId: unknown, path: unknown): Promise<FilePreview> {
+      if (typeof tabId !== 'string' || !isPath(path)) return { kind: 'error', message: 'неверный запрос' }
+      const tab = deps.tab(tabId)
+      if (!tab) return { kind: 'error', message: 'нет такого чата' }
+      if (tab.server) return { kind: 'error', message: 'это чат на сервере' }
+      if (!isAbsolute(path)) return { kind: 'error', message: 'путь не абсолютный' }
+      if (!insideLocal(path, tab.cwd) && !deps.knowsLocal(path, tabId)) {
+        return { kind: 'error', message: 'этот файл не из этого чата' }
+      }
+      try {
+        const info = await stat(path)
+        if (info.isDirectory()) return { kind: 'error', message: 'это папка' }
+        if (info.size > THUMB_SOURCE_MAX || !deps.makeThumb) return { kind: 'ok', size: info.size }
+        const bytes = await readFile(path)
+        if (imageType(bytes.subarray(0, 16)) === null) return { kind: 'ok', size: info.size }
+        const thumb = deps.makeThumb(bytes, THUMB_SIDE)
+        return thumb ? { kind: 'ok', size: info.size, thumb } : { kind: 'ok', size: info.size }
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException | undefined)?.code
+        return { kind: 'error', message: code === 'ENOENT' ? 'файла нет' : 'не удалось прочитать' }
       }
     },
 

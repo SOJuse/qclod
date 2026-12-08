@@ -85,6 +85,7 @@ describe('settingsStore', () => {
     editorCommand: 'code -g {path}:{line}',
     autoAnswerMinutes: 12,
     openAtLogin: false,
+    chrome: false,
     voice: { model: 'parakeet-v3', replacements: [{ from: 'клод', to: 'Claude' }] },
     defaults: { permissionMode: 'plan', model: 'm' }
   }

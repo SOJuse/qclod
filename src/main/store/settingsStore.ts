@@ -22,6 +22,8 @@ export const DEFAULT_SETTINGS: AppSettings = Object.freeze({
   autoAnswerMinutes: 5,
   // Only an installed build is registered with Windows (decision 11).
   openAtLogin: true,
+  // Claude in Chrome, as the terminal has it once set up (phone-chrome).
+  chrome: true,
   // Stage 5: replacements null = the standard dictionary (decision 10).
   voice: { model: 'gigaam-v3' as const, replacements: null },
   // A new tab accepts edits without asking: the permission card for every

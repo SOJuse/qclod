@@ -175,4 +175,22 @@ describe('InputHistory: черновик в поездке по истории',
     expect(h.next()).toBe('мой')
     expect(h.browsing).toBe(false)
   })
+
+  test('служебные строки CLI в историю не попадают — ни при загрузке, ни при отправке', () => {
+    const h = new InputHistory([
+      'первое',
+      '[Request interrupted by user]',
+      '[Request interrupted by user for tool use]',
+      'второе'
+    ])
+    expect(h.entries).toEqual(['первое', 'второе'])
+    h.push('  [Request interrupted by user]  ')
+    expect(h.entries).toEqual(['первое', 'второе'])
+    expect(h.prev('')).toBe('второе')
+    expect(h.prev('')).toBe('первое')
+    expect(h.prev('')).toBe('первое')
+    // A message that only quotes the marker is the person's own.
+    h.push('почему [Request interrupted by user]?')
+    expect(h.entries.at(-1)).toBe('почему [Request interrupted by user]?')
+  })
 })

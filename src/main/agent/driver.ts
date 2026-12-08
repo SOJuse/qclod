@@ -59,6 +59,12 @@ export interface AgentDriver {
    */
   setRemoteControl(enabled: boolean, name?: string): Promise<RemoteLink | null>
   /**
+   * The CLI's /chrome state (get_chrome_dialog: allowed, subscriber,
+   * installed, connected…) as it sends it; null when this SDK or CLI cannot say.
+   * Optional: a server chat's driver has none (phone-chrome).
+   */
+  chromeStatus?(): Promise<unknown>
+  /**
    * Ends the session. `detachOnly` (stage 6): a relay driver lets go of the
    * server's session and leaves its agent running; local drivers ignore it.
    */
@@ -122,6 +128,8 @@ export interface DriverOptions {
   server?: TabServer | undefined
   /** Stage 6, the relay: claude's environment (the login shell's PATH). Absent — the process's own. */
   env?: Record<string, string | undefined> | undefined
+  /** Учётки: the profile's CLAUDE_CONFIG_DIR; absent — the main profile (no variable). Local chats only. */
+  configDir?: string | undefined
 }
 
 export type DriverFactory = (options: DriverOptions) => AgentDriver | Promise<AgentDriver>

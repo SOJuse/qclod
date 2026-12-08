@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { join } from 'node:path'
 import type { PersistedTab, TabAutonomyRecord, TabServer } from '../../shared/types'
 import { sanitizeAutonomyRecord, sanitizeOverrides } from '../tabs/sanitize'
+import { MAIN_ACCOUNT_ID } from '../../shared/accounts'
+import { isAccountId } from '../accounts/profiles'
 
 export const TABS_FILE = 'tabs.json'
 
@@ -36,7 +38,8 @@ export function saveTabs(dir: string, tabs: PersistedTab[]): void {
     overrides: sanitizeOverrides(tab.overrides),
     ...(typeof tab.lastSessionId === 'string' ? { lastSessionId: tab.lastSessionId } : {}),
     ...autonomyField(tab.autonomy),
-    ...serverField(tab.server)
+    ...serverField(tab.server),
+    ...accountField(tab.accountId, tab.server)
   }))
   writeFileSync(join(dir, TABS_FILE), JSON.stringify(minimal, null, 2), 'utf8')
 }
@@ -65,6 +68,7 @@ export function loadTabs(dir: string): LoadedTab[] {
         : {}),
       ...autonomyField(record['autonomy']),
       ...serverField(record['server']),
+      ...accountField(record['accountId'], record['server']),
       // A server's folder is there, not here (stage 6).
       missingCwd: serverField(record['server']).server ? false : !isDirectory(record['cwd'])
     })
@@ -79,6 +83,13 @@ function serverField(value: unknown): { server?: TabServer } {
   if (typeof hostId !== 'string' || hostId === '' || hostId.length > 200) return {}
   const relay = typeof relaySessionId === 'string' && relaySessionId !== '' && relaySessionId.length <= 200 ? relaySessionId : undefined
   return { server: { hostId, ...(relay ? { relaySessionId: relay } : {}) } }
+}
+
+/** Учётки: a local chat's account; none for «Основная» or a server chat (its account is the server's). */
+function accountField(value: unknown, server: unknown): { accountId?: string } {
+  if (serverField(server).server) return {}
+  if (!isAccountId(value) || value === MAIN_ACCOUNT_ID) return {}
+  return { accountId: value }
 }
 
 /** The autonomy record as a spread: nothing at all when there is none to keep. */

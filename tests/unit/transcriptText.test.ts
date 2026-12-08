@@ -112,6 +112,16 @@ describe('readTranscriptTexts', () => {
     expect(meta).toEqual({ cwd: 'C:\\work\\app', firstPrompt: 'найди, где падает вставка' })
   })
 
+  test('маркер прерывания CLI — не текст человека (шаблоны, поиск)', async () => {
+    const path = writeTranscript(configDir, 'C:\\p', 's3', [
+      { type: 'user', message: { role: 'user', content: 'сделай' }, timestamp: '2026-11-09T10:00:00.000Z' },
+      { type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] }, timestamp: '2026-11-09T10:00:01.000Z' },
+      { type: 'user', message: { role: 'user', content: '[Request interrupted by user for tool use]' }, timestamp: '2026-11-09T10:00:02.000Z' }
+    ])
+    const { texts } = await readAll(path)
+    expect(texts.map((t) => t.text)).toEqual(['сделай'])
+  })
+
   test('queued_command с origin.kind: human даёт human: true', async () => {
     const path = writeTranscript(configDir, 'C:\\p', 's2', [
       {

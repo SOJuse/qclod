@@ -42,6 +42,8 @@ export type AutonomyInput =
    */
   | { type: 'processUp'; carried: number; clean?: boolean }
   | { type: 'processDied'; cause: 'crash' | 'login' }
+  /** Учётки: the host could not move the chat to another account after `switchAccount`. */
+  | { type: 'switchFailed'; resetsAt: number | null; weekly: boolean }
   | { type: 'remote'; info: RemoteInfo }
   /** The person's own Remote Control switch. */
   | { type: 'remoteWanted'; wanted: boolean }
@@ -59,6 +61,12 @@ export type AutonomyCommand =
   /** The same conversation, resumed. */
   | { type: 'restartProcess' }
   | { type: 'enableRemote' }
+  /**
+   * Учётки: a limit was hit and another account can take the work — the host
+   * moves the chat there; the next processUp carries on with «продолжай».
+   * resetsAt (ms) and weekly are this account's limit, for the host to remember.
+   */
+  | { type: 'switchAccount'; resetsAt: number | null; weekly: boolean }
 
 /** What the core has to say; the host turns it into text (texts.ts) and a ribbon notice. */
 export type AutonomyNotice =
@@ -96,4 +104,9 @@ export interface AutonomyOptions {
   /** From tabs.json; one with `working` or `limitUntil` makes this a restore. */
   record?: TabAutonomyRecord
   emit: (out: AutonomyOutput) => void
+  /**
+   * Учётки: asked when a limit is hit — whether the chat can move to another
+   * account instead of waiting out the reset. Absent (the relay) — never.
+   */
+  canSwitchAccount?: (limit: { resetsAt: number | null; weekly: boolean }) => boolean
 }

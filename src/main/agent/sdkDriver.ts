@@ -250,6 +250,13 @@ export async function createSdkDriver(
       return servers.map((s) => ({ name: s.name, status: s.status as McpServerInfo['status'] }))
     },
 
+    async chromeStatus(): Promise<unknown> {
+      // Not in sdk.d.ts: the Query's getChromeDialog (get_chrome_dialog, an
+      // @internal control request of CLI 2.1.317+). An SDK without it says nothing.
+      const ask = (session as unknown as { getChromeDialog?: () => Promise<unknown> }).getChromeDialog
+      return typeof ask === 'function' ? ask.call(session) : null
+    },
+
     async getContextUsage(opts?: { detail?: 'summary' | 'full' }): Promise<ContextUsage> {
       const usage = await session.getContextUsage(opts?.detail ? { detail: opts.detail } : undefined)
       return {

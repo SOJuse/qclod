@@ -120,6 +120,16 @@ describe('electron-builder.yml: Mac', () => {
     expect(script).toContain("electronPlatformName !== 'darwin'")
   })
 
+  test('Mac: spawn-helper node-pty исполняемый, вложенные бинарники подписаны до всего .app', () => {
+    const script = read('build/afterPack.cjs')
+    expect(script).toContain("'prebuilds/darwin-arm64'")
+    expect(script).toContain('chmodSync(h, 0o755)')
+    const one = script.indexOf("'--force', '--sign', '-', bin")
+    const whole = script.indexOf("'--force', '--deep', '-s', '-', app")
+    expect(one).toBeGreaterThan(0)
+    expect(whole).toBeGreaterThan(one)
+  })
+
   test('платформенные бинарники SDK в сборку не попадают', () => {
     expect(yml).toContain("- '!node_modules/@anthropic-ai/claude-agent-sdk-*/**'")
   })
@@ -163,8 +173,9 @@ describe('release.yml', () => {
   test('без тега: сборка без публикации и артефакты', () => {
     expect(workflow).toContain('run: npm run dist\n')
     expect(workflow).toContain('npm run dist:mac')
-    // relay .gz, win, mac
-    expect(workflow.match(/upload-artifact@v4/g)).toHaveLength(3)
+    // relay .gz, win, the mac title bar's pictures, mac
+    expect(workflow.match(/upload-artifact@v4/g)).toHaveLength(4)
+    expect(workflow).toContain('name: mac-shots')
 
     expect(workflow).toContain('retention-days: 7')
   })

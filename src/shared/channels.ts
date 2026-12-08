@@ -54,6 +54,7 @@ export const CHANNELS = Object.freeze({
   filesReveal: 'files:reveal',
   filesOpenInEditor: 'files:openInEditor',
   filesPrepareImage: 'files:prepareImage',
+  filesPreview: 'files:preview',
 
   windowMinimize: 'window:minimize',
   windowMaximize: 'window:maximize',
@@ -185,7 +186,26 @@ export const CHANNELS = Object.freeze({
   vpnCheck: 'vpn:check',
   vpnJournal: 'vpn:journal',
   // main -> renderer (event)
-  vpnChanged: 'vpn:changed'
+  vpnChanged: 'vpn:changed',
+
+  // учётки: профили Claude Code
+  // renderer -> main (invoke)
+  accountsGet: 'accounts:get',
+  accountsRefresh: 'accounts:refresh',
+  accountsAdd: 'accounts:add',
+  accountsRename: 'accounts:rename',
+  accountsRemove: 'accounts:remove',
+  accountsMove: 'accounts:move',
+  accountsSetOptions: 'accounts:setOptions',
+  accountsLogin: 'accounts:login',
+  accountsLoginCode: 'accounts:loginCode',
+  accountsLoginCancel: 'accounts:loginCancel',
+  accountsLogout: 'accounts:logout',
+  accountsSetTab: 'accounts:setTab',
+  accountsNewChat: 'accounts:newChat',
+  // main -> renderer (event)
+  accountsChanged: 'accounts:changed',
+  accountsLoginProgress: 'accounts:loginProgress'
 } as const)
 
 export type ChannelName = (typeof CHANNELS)[keyof typeof CHANNELS]
@@ -281,6 +301,7 @@ export const INVOKE_CHANNELS: readonly ChannelName[] = Object.freeze([
   CHANNELS.serversLoginCode,
   CHANNELS.serversUpdateRelay,
   CHANNELS.viewerRead,
+  CHANNELS.filesPreview,
   CHANNELS.viewerDownloadOpen,
   CHANNELS.filesUploadRemote,
   CHANNELS.terminalOpen,
@@ -309,7 +330,21 @@ export const INVOKE_CHANNELS: readonly ChannelName[] = Object.freeze([
   // 1.0.3: vpn
   CHANNELS.vpnPasteLink,
   CHANNELS.vpnCheck,
-  CHANNELS.vpnJournal
+  CHANNELS.vpnJournal,
+  // учётки
+  CHANNELS.accountsGet,
+  CHANNELS.accountsRefresh,
+  CHANNELS.accountsAdd,
+  CHANNELS.accountsRename,
+  CHANNELS.accountsRemove,
+  CHANNELS.accountsMove,
+  CHANNELS.accountsSetOptions,
+  CHANNELS.accountsLogin,
+  CHANNELS.accountsLoginCode,
+  CHANNELS.accountsLoginCancel,
+  CHANNELS.accountsLogout,
+  CHANNELS.accountsSetTab,
+  CHANNELS.accountsNewChat
 ])
 
 
@@ -342,7 +377,10 @@ export const EVENT_CHANNELS: readonly ChannelName[] = Object.freeze([
   // этап 7: шаблоны, Git, поиск по истории
   CHANNELS.templatesChanged,
   // 1.0.1: vpn
-  CHANNELS.vpnChanged
+  CHANNELS.vpnChanged,
+  // учётки
+  CHANNELS.accountsChanged,
+  CHANNELS.accountsLoginProgress
 ])
 
 /** Fire-and-forget: the renderer sends, nothing comes back. */

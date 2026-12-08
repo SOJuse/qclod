@@ -4,7 +4,7 @@ export type FakeStep =
   | { kind: 'text'; text: string }
   | { kind: 'textStream'; pieces: string[]; pauseMs?: number }
   | { kind: 'thinking'; text?: string; ms?: number }
-  | { kind: 'tool'; name: string; input?: object; result?: string; output?: object; pauseMs?: number }
+  | { kind: 'tool'; name: string; input?: object; result?: string | object[]; output?: object; pauseMs?: number }
   | { kind: 'toolRunning'; name: string; input?: object }
   | { kind: 'toolError'; name: string; input?: object; error: string; output?: object }
   /** `echo`: after the answer the agent says «Получено: <JSON>» with the refusal's message. */
@@ -70,7 +70,7 @@ export type FakeStep =
    * assistant message with error 'rate_limit', and a result with is_error at the
    * end of the turn. `times`: only the first N times it comes up in a session.
    */
-  | { kind: 'limitHit'; type?: 'five_hour' | 'seven_day'; resetsInMs: number; times?: number }
+  | { kind: 'limitHit'; type?: 'five_hour' | 'seven_day'; resetsInMs: number; times?: number; mainOnly?: boolean }
   /** Says «картинок: N; типы: …; байт: M» about the images of the last send. */
   | { kind: 'reportInput' }
   /** A question answered on the phone: its signal aborts after afterMs (default 50), then `decision` rules. */
@@ -208,8 +208,23 @@ export interface FakeScript {
    * interrupt() ignores `cancelQueued`, its receipt has `stillQueued` and no `cancelled`.
    */
   cancelQueuedOnInterrupt?: boolean
+  /**
+   * An interrupted turn hands out Esc's «[Request interrupted by user]» as a
+   * plain user message (no origin, no isSynthetic, no isReplay) right before
+   * its `result` — live capture, CLI 2.1.317.
+   */
+  interruptMarker?: boolean
+  /**
+   * What chromeStatus() answers — the CLI's /chrome state (get_chrome_dialog,
+   * shape from a live CLI 2.1.317: allowed, subscriber, wsl, installed,
+   * connected, enabled_by_default, at_startup, urls). Absent — null.
+   */
+  chromeDialog?: Record<string, unknown>
+
   /** A `cancelled` frame for a message that is not ours, `afterMs` after the first send with a uuid. */
   phoneCancel?: { afterMs: number; uuid: string }
+  /** Учётки: the CLAUDE_CONFIG_DIR the session was started under; null — the main profile. */
+  configDir?: string | null
   canUseTool?: (
     toolName: string,
     input: Record<string, unknown>,
@@ -273,6 +288,8 @@ export interface FakeDriver {
   /** true — moved to the background; false — no such agent in the foreground; rejects with backgroundTasksDisabled. */
   backgroundTask(toolUseId: string): Promise<boolean | null>
   remoteAvailability(): Promise<FakeRemoteAvailability>
+  /** `script.chromeDialog`, or null. */
+  chromeStatus(): Promise<Record<string, unknown> | null>
   setRemoteControl(
     enabled: boolean,
     name?: string

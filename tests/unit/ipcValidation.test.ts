@@ -486,6 +486,7 @@ describe('mergeDefaults', () => {
     editorCommand: '',
     autoAnswerMinutes: 5,
     openAtLogin: true,
+    chrome: true,
     voice: { model: 'gigaam-v3', replacements: null },
     defaults: { permissionMode: 'acceptEdits' }
   }

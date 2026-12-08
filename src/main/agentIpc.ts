@@ -23,6 +23,7 @@ import { MAX_PER_CALL, type PathResolver } from './files/pathResolver'
 import { openInEditor, openPath, revealPath } from './files/fileActions'
 import { pasteMediaType, pasteRealPath } from './files/imagePaste'
 import { prepareImage } from './files/prepareImage'
+import { makeThumbnail } from './files/thumbnail'
 import { viewerAccess } from './files/viewerIpc'
 import type { RelayReader } from './ssh/remoteFiles'
 import type { TabController, TabHistory } from './tabs/TabController'
@@ -142,7 +143,8 @@ export function registerAgentIpc(deps: AgentIpcDeps): void {
     client: (hostId) =>
       deps.serverClient ? deps.serverClient(hostId) : Promise.reject(new Error('серверы недоступны')),
     userData: deps.userData,
-    openPath
+    openPath,
+    makeThumb: makeThumbnail
   })
   // Stage 6 (task 25): a server chat's @-list, kept a minute per tab.
   const remoteIndex = new RemoteIndexCache()
@@ -632,6 +634,7 @@ export function registerAgentIpc(deps: AgentIpcDeps): void {
 
   // Stage 6: the read-only viewer, here or on the tab's server.
   ipcMain.handle(CHANNELS.viewerRead, (_e, source: unknown, id: unknown, path: unknown) => viewer.read(source, id, path))
+  ipcMain.handle(CHANNELS.filesPreview, (_e, id: unknown, path: unknown) => viewer.preview(id, path))
   ipcMain.handle(CHANNELS.viewerDownloadOpen, (_e, id: unknown, path: unknown) => viewer.downloadOpen(id, path))
 
   ipcMain.handle(

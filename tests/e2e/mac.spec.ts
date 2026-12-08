@@ -103,7 +103,7 @@ test('шапка: светофоры, ширины и сплит без наез
       // A runner's screen may be narrower than 1440: the window gets what fits.
       const fits = await app.evaluate(({ BrowserWindow, screen }, w) => {
         const max = screen.getPrimaryDisplay().workAreaSize.width
-        BrowserWindow.getAllWindows()[0]!.setBounds({ x: 0, y: 0, width: Math.min(w, max), height: 760 })
+        BrowserWindow.getAllWindows()[0]!.setBounds({ x: 0, y: 0, width: Math.min(w, max), height: 700 })
         return Math.min(w, max)
       }, width)
       await expect.poll(() => win.evaluate(() => window.innerWidth)).toBe(fits)

@@ -159,6 +159,14 @@ jobs:
       - run: npm run typecheck
       - run: npx vitest run
       - run: npm run dist:e2e:mac
+      # The runner has no Claude Code: a stand-in on PATH, so the app opens on
+      # its chats, not on the setup screen (the agent itself is the fake SDK).
+      - name: a stand-in claude on PATH
+        run: |
+          mkdir -p "$RUNNER_TEMP/fake-claude"
+          printf '#!/bin/sh\necho "2.0.0 (Claude Code)"\n' > "$RUNNER_TEMP/fake-claude/claude"
+          chmod +x "$RUNNER_TEMP/fake-claude/claude"
+          echo "$RUNNER_TEMP/fake-claude" >> "$GITHUB_PATH"
       - run: npx playwright test packaged mac
         env:
           QCLOD_PACKAGED_EXE: dist-e2e/mac-arm64/Qclod.app/Contents/MacOS/Qclod

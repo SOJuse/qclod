@@ -26,8 +26,13 @@ test('шапка на Mac: ничего не наезжает при 1440, 1100,
     script: { steps: [], nextTurn: [{ kind: 'text', text: 'ok' }] }
   })
   const at = async (width: number): Promise<void> => {
-    await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setSize(w, 900), width)
-    await expect.poll(() => win.evaluate(() => window.innerWidth)).toBe(width)
+    // macOS keeps a window on its screen (a runner's is 1024 wide): there it gets what fits.
+    const fits = await app.evaluate(({ BrowserWindow, screen }, w) => {
+      const max = process.platform === 'darwin' ? screen.getPrimaryDisplay().workAreaSize.width : w
+      BrowserWindow.getAllWindows()[0]!.setSize(Math.min(w, max), 700)
+      return Math.min(w, max)
+    }, width)
+    await expect.poll(() => win.evaluate(() => window.innerWidth)).toBe(fits)
     await win.waitForTimeout(300)
   }
   try {

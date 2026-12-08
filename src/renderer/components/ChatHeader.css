@@ -39,6 +39,19 @@
   flex: 0 0 auto;
 }
 
+/* Учётки: the chat's account, a quiet pill — only when there is more than one. */
+.chat-header-account {
+  flex: 0 2 auto;
+  min-width: 0;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-dim);
+}
+
 /* Working or waiting for the person: the word itself is enough, one step brighter. */
 .chat-header-status[data-status='busy'],
 .chat-header-status[data-status='waiting'] {

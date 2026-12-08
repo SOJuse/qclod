@@ -44,13 +44,18 @@ export function safeLoginUrl(url: string | undefined): string | null {
 
 export function ServerLoginView({
   server,
+  title,
+  lead,
   progress,
   onOpenLink,
   onCode,
   onRetry,
   onClose
 }: {
-  server: ServerView
+  /** Whose login: a server's (stage 6) — or, with `title` and `lead`, a local account's (учётки). */
+  server?: ServerView
+  title?: string
+  lead?: string
   progress: LoginProgress | null
   onOpenLink: (url: string) => void
   onCode: (code: string) => void
@@ -77,7 +82,7 @@ export function ServerLoginView({
       >
         <div className="sheet-head">
           <h2 className="sheet-title" id="server-login-title">
-            Вход в Claude на сервере {server.label}
+            {title ?? `Вход в Claude на сервере ${server?.label ?? ''}`}
           </h2>
         </div>
         <div className="sheet-body">
@@ -89,7 +94,7 @@ export function ServerLoginView({
             </p>
           ) : (
             <>
-              <p>1. Откройте ссылку и войдите в аккаунт, которым пользуется сервер</p>
+              <p>{lead ?? '1. Откройте ссылку и войдите в аккаунт, которым пользуется сервер'}</p>
               <button
                 type="button"
                 className="btn btn-sm"

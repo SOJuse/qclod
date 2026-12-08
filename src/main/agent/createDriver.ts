@@ -1,6 +1,7 @@
 import type { AgentDriver, DriverFactory, DriverOptions } from './driver'
 import { toPermissionContext } from './permissionContext'
 import { withProxyEnv } from '../vpn/proxyEnv'
+import { profileEnv } from '../accounts/profiles'
 
 /** What a test build says instead of starting the real agent. */
 export const REAL_AGENT_REFUSED =
@@ -44,10 +45,21 @@ export function createDriverFactory(
   return async (options) => {
     if (!options.server) {
       const proxy = opts.localProxyEnv ? await opts.localProxyEnv() : null
-      const env = withProxyEnv(options.env ?? process.env, proxy)
+      // Учётки: the chat's profile first, the VPN over it — every profile gets the same proxy.
+      const base = profileEnv(options.env, options.configDir)
+      const env = withProxyEnv(base ?? process.env, proxy) ?? base
       if (__QCLOD_TEST_SEAMS__) {
         // e2e and the live check read what the agent's process was given.
-        ;(globalThis as { __qclodAgentProxy?: string | null }).__qclodAgentProxy = env?.['HTTPS_PROXY'] ?? null
+        const g = globalThis as {
+          __qclodAgentProxy?: string | null
+          __qclodAgentStarts?: Array<{ cwd: string; configDir: string | null; resume: string | null }>
+        }
+        g.__qclodAgentProxy = env?.['HTTPS_PROXY'] ?? null
+        ;(g.__qclodAgentStarts ??= []).push({
+          cwd: options.cwd,
+          configDir: env?.['CLAUDE_CONFIG_DIR'] ?? null,
+          resume: options.resume ?? null
+        })
       }
       return local(env ? { ...options, env } : options)
     }
@@ -76,6 +88,8 @@ function localDriverFactory(): DriverFactory {
       const parsed = script ? (JSON.parse(script) as Record<string, unknown>) : {}
       return module.createFakeSdk({
         ...parsed,
+        // Учётки: which profile the fixture plays (a limit step can be the main profile's alone).
+        configDir: options.env?.['CLAUDE_CONFIG_DIR'] ?? null,
         // The fixture must ask the same gate the real session asks, or an e2e
         // run would approve everything by itself and prove nothing.
         // It is also handed what the real SDK hands it — the call's id and

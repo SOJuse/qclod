@@ -19,7 +19,8 @@ function ctx(tabs: TabState[], projects: Array<{ cwd: string; hostId?: string }>
     runAction: vi.fn(),
     openLayer: vi.fn(),
     loadHistory: vi.fn(),
-    insertTemplate: vi.fn()
+    insertTemplate: vi.fn(),
+    newChatWithAccount: vi.fn()
   }
 
   return {

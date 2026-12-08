@@ -484,6 +484,8 @@ export interface PersistedTab {
   autonomy?: TabAutonomyRecord
   /** stage 6: the chat runs on a server, through its relay. Kept in tabs.json. */
   server?: TabServer
+  /** Учётки: the Claude Code profile of a local chat; absent — «Основная». Kept in tabs.json. */
+  accountId?: string
 }
 
 export interface TabState extends PersistedTab {

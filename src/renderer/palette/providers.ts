@@ -5,6 +5,7 @@ import { historyProvider } from './history'
 import { historyTextProvider } from './historyText'
 import { projectsProvider } from './projects'
 import { serversProvider } from './servers'
+import { accountsProvider } from './accounts'
 import { fold } from './rank'
 import { templatesProvider } from './templates'
 import {
@@ -27,6 +28,7 @@ export const PALETTE_PROVIDERS: PaletteProvider[] = [
   historyProvider,
   filesProvider,
   serversProvider,
+  accountsProvider,
   commandsProvider,
 
   templatesProvider,

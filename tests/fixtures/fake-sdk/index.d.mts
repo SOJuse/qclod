@@ -70,7 +70,7 @@ export type FakeStep =
    * assistant message with error 'rate_limit', and a result with is_error at the
    * end of the turn. `times`: only the first N times it comes up in a session.
    */
-  | { kind: 'limitHit'; type?: 'five_hour' | 'seven_day'; resetsInMs: number; times?: number }
+  | { kind: 'limitHit'; type?: 'five_hour' | 'seven_day'; resetsInMs: number; times?: number; mainOnly?: boolean }
   /** Says «картинок: N; типы: …; байт: M» about the images of the last send. */
   | { kind: 'reportInput' }
   /** A question answered on the phone: its signal aborts after afterMs (default 50), then `decision` rules. */
@@ -210,6 +210,8 @@ export interface FakeScript {
   cancelQueuedOnInterrupt?: boolean
   /** A `cancelled` frame for a message that is not ours, `afterMs` after the first send with a uuid. */
   phoneCancel?: { afterMs: number; uuid: string }
+  /** Учётки: the CLAUDE_CONFIG_DIR the session was started under; null — the main profile. */
+  configDir?: string | null
   canUseTool?: (
     toolName: string,
     input: Record<string, unknown>,

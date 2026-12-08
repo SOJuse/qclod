@@ -1645,6 +1645,10 @@ export function createFakeSdk(script = {}) {
     },
     /** Only the fake: a turn typed on the phone. */
     typeOnPhone,
+    /** The CLI's /chrome state (get_chrome_dialog): `script.chromeDialog`, or null — the CLI cannot say. */
+    async chromeStatus() {
+      return script.chromeDialog ?? null
+    },
     async interrupt(opts) {
       abortTurn()
       if (!lifecycle) return undefined

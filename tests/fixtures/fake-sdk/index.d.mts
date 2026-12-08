@@ -214,6 +214,13 @@ export interface FakeScript {
    * its `result` — live capture, CLI 2.1.317.
    */
   interruptMarker?: boolean
+  /**
+   * What chromeStatus() answers — the CLI's /chrome state (get_chrome_dialog,
+   * shape from a live CLI 2.1.317: allowed, subscriber, wsl, installed,
+   * connected, enabled_by_default, at_startup, urls). Absent — null.
+   */
+  chromeDialog?: Record<string, unknown>
+
   /** A `cancelled` frame for a message that is not ours, `afterMs` after the first send with a uuid. */
   phoneCancel?: { afterMs: number; uuid: string }
   canUseTool?: (
@@ -279,6 +286,8 @@ export interface FakeDriver {
   /** true — moved to the background; false — no such agent in the foreground; rejects with backgroundTasksDisabled. */
   backgroundTask(toolUseId: string): Promise<boolean | null>
   remoteAvailability(): Promise<FakeRemoteAvailability>
+  /** `script.chromeDialog`, or null. */
+  chromeStatus(): Promise<Record<string, unknown> | null>
   setRemoteControl(
     enabled: boolean,
     name?: string

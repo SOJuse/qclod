@@ -1,5 +1,5 @@
 import type { LaunchOverrides, PermissionAnswer, PermissionRequest, TabId, TabServer } from '../../shared/types'
-import { AgentSession, type SessionSeed } from './AgentSession'
+import { AgentSession, type AgentSessionOptions, type SessionSeed } from './AgentSession'
 import type { DriverFactory } from './driver'
 
 export interface AgentSessionManagerOptions {
@@ -21,6 +21,8 @@ export interface AgentSessionManagerOptions {
   onClosed?: (tabId: TabId) => void
   /** Stage 6: a server chat's relay asks for a system notification. */
   onAlert?: (tabId: TabId, text: string) => void
+  /** «Связь с Chrome» for local chats (AgentSessionOptions.chrome). */
+  chrome?: AgentSessionOptions['chrome']
 }
 
 /**
@@ -57,7 +59,8 @@ export class AgentSessionManager {
         : { disposeTimeoutMs: this.options.disposeTimeoutMs }),
       ...(seed ? { seed } : {}),
       ...(server ? { server: { ...server } } : {}),
-      ...(this.options.onAlert ? { onAlert: (text: string) => this.options.onAlert!(tabId, text) } : {})
+      ...(this.options.onAlert ? { onAlert: (text: string) => this.options.onAlert!(tabId, text) } : {}),
+      ...(this.options.chrome ? { chrome: this.options.chrome } : {})
     })
     this.sessions.set(tabId, session)
     return session

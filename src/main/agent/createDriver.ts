@@ -48,6 +48,10 @@ export function createDriverFactory(
       if (__QCLOD_TEST_SEAMS__) {
         // e2e and the live check read what the agent's process was given.
         ;(globalThis as { __qclodAgentProxy?: string | null }).__qclodAgentProxy = env?.['HTTPS_PROXY'] ?? null
+        // …and the CLI flags it was started with (phone-chrome: --chrome).
+        ;(globalThis as { __qclodAgentArgs?: Record<string, string | null> }).__qclodAgentArgs = {
+          ...(options.extraArgs ?? {})
+        }
       }
       return local(env ? { ...options, env } : options)
     }

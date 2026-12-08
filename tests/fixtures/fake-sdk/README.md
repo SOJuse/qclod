@@ -127,6 +127,7 @@ Qclod считает ставки (`costRates`) и «≈ $» сабагенто�
 | `cancelQueuedOnInterrupt: false` | CLI с `interrupt_receipt_v1`, но без `interrupt_cancel_queued_v1` (в `capabilities` его нет): `interrupt()` не слышит `cancelQueued`, ответ `{stillQueued: [uuid…]}` **без поля `cancelled`**; очередь выполнится после прерывания, если её не снять по одному |
 | `lifecycle: false` | `claude_code_version: '2.1.200'`, без `capabilities`, без кадров; `cancelQueued` и `cancelAsyncMessage` — `null`, `interrupt` — `undefined`; сообщения всё равно вливаются |
 | `phoneCancel: {afterMs, uuid}` | кадр `cancelled` с чужим uuid через `afterMs` после первого `send` с uuid |
+| `chromeDialog` | что отвечает `chromeStatus()` — состояние /chrome CLI (`get_chrome_dialog`; форма снята с живого CLI 2.1.317: `allowed`, `subscriber`, `wsl`, `installed`, `connected`, `enabled_by_default`, `at_startup`, `urls`); без него — `null`. Флаги запуска (`--chrome`) фейк не читает: e2e смотрит их в `__qclodAgentArgs` |
 | `interruptMarker: true` | прерванный ход перед своим `result` отдаёт маркер Esc `[Request interrupted by user]` обычным кадром `user` (блок text) — без `origin`, `isSynthetic` и `isReplay`; снято с живого CLI 2.1.317 (haiku) |
 
 `system/init` несёт `claude_code_version: '2.1.317'` (своя версия — `init.claudeCodeVersion`) и `capabilities`

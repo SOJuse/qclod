@@ -263,9 +263,9 @@ export const RELAY_DRIVER_OPS = [
   'backgroundTask',
   'remoteAvailability',
   'setRemoteControl'
-] as const satisfies ReadonlyArray<Exclude<keyof AgentDriver, 'messages' | 'dispose' | 'hostsAutonomy'>>
+] as const satisfies ReadonlyArray<Exclude<keyof AgentDriver, 'messages' | 'dispose' | 'hostsAutonomy' | 'chromeStatus'>>
 export type RelayDriverOp = (typeof RELAY_DRIVER_OPS)[number]
-type AllOps = Exclude<keyof AgentDriver, 'messages' | 'dispose' | 'hostsAutonomy'> extends RelayDriverOp
+type AllOps = Exclude<keyof AgentDriver, 'messages' | 'dispose' | 'hostsAutonomy' | 'chromeStatus'> extends RelayDriverOp
   ? true
   : never
 /** typecheck fails here when a driver method is not forwarded. */

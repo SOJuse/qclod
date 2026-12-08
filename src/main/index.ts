@@ -56,6 +56,7 @@ import { readTaskbarLight } from './system/systemTheme'
 import { CHANNELS } from '../shared/channels'
 import { AgentSessionManager } from './agent/AgentSessionManager'
 import { createDriverFactory } from './agent/createDriver'
+import { cliKnowsChrome } from './agent/chromeSupport'
 import { PermissionBroker } from './agent/permissions'
 import { loadRules, saveRules } from './agent/permissionStore'
 import { SessionHistory } from './agent/sessionHistory'
@@ -648,6 +649,15 @@ if (gotLock) void app.whenReady().then(async () => {
     confirmAutoAllow: () => confirmAutoAllow(mainWindow),
     // The same length the core counts down; under the e2e seam a fraction.
     autoAnswerMinutes: () => autoAnswerMs() / 60_000,
+    // «Связь с Chrome» (phone-chrome). Under the fixture no CLI is asked:
+    // QCLOD_FAKE_CHROME_FLAG=0 plays one that does not know --chrome.
+    chrome: {
+      enabled: () => settings.chrome,
+      knows: (path) =>
+        __QCLOD_TEST_SEAMS__ && process.env['QCLOD_FAKE_SDK']
+          ? Promise.resolve(process.env['QCLOD_FAKE_CHROME_FLAG'] !== '0')
+          : cliKnowsChrome(path)
+    },
     onClosed: (id) => broker.clearSession(id)
   })
   // e2e asks whether a chat still holds its agent session (stage2.spec.ts).

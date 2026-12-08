@@ -18,6 +18,15 @@ export interface AutonomyHostDeps {
   onAwakeChange: (needed: boolean) => void
   clock?: AutonomyClock
   random?: () => number
+  /**
+   * Учётки: at a limit, whether the tab can move to another account (the
+   * account's reset is remembered either way), and the move itself — false
+   * when it did not happen.
+   */
+  accounts?: {
+    canSwitch(id: TabId, limit: { resetsAt: number | null; weekly: boolean }): boolean
+    switchAtLimit(id: TabId): Promise<boolean>
+  }
 }
 
 interface Entry {
@@ -70,6 +79,9 @@ export class AutonomyHost implements AutonomyHooks {
       random: this.deps.random ?? Math.random,
       autoAnswerMs: this.deps.autoAnswerMs,
       ...(record ? { record } : {}),
+      ...(this.deps.accounts
+        ? { canSwitchAccount: (limit: { resetsAt: number | null; weekly: boolean }) => this.deps.accounts!.canSwitch(id, limit) }
+        : {}),
       emit: (out) => {
         if (this.frozen || this.entries.get(id) !== entry) return
         if (out.to === 'session') this.run(id, out.command)
@@ -228,6 +240,19 @@ export class AutonomyHost implements AutonomyHooks {
       case 'sendContinue':
         session?.send({ text: CONTINUE_TEXT, attachments: [] }, { auto: true })
         return
+      case 'switchAccount': {
+        const failed = (): void => {
+          const entry = this.entries.get(id)
+          if (!this.frozen && entry) entry.core.handle({ type: 'switchFailed', resetsAt: command.resetsAt, weekly: command.weekly })
+        }
+        // Not from inside the core's own handle(): the move closes this very session.
+        setTimeout(() => {
+          if (this.frozen || !this.entries.has(id)) return
+          const move = this.deps.accounts?.switchAtLimit(id) ?? Promise.resolve(false)
+          move.then((ok) => (ok ? undefined : failed()), failed)
+        }, 0)
+        return
+      }
       case 'enableRemote': {
         // The CLI may take up to a minute to answer: nothing waits for it here,
         // and a slow answer is no error (ruling S3-R1).

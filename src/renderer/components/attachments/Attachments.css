@@ -1,0 +1,221 @@
+/*
+ * What the agent hands over: a gallery of thumbnails, file cards, the
+ * full-screen view. Neutral surfaces, text tokens, no literal colours.
+ */
+
+.attach {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-1) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--text-md);
+}
+
+.attach-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
+
+.attach-head svg {
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.attach-title {
+  flex: 0 0 auto;
+  color: var(--text);
+}
+
+.attach-caption {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Four to a row; more wrap below. */
+.attach-gallery {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  max-width: 560px;
+}
+
+.attach-thumb {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: zoom-in;
+}
+
+.attach-thumb:hover:not(:disabled) {
+  border-color: var(--border-accent);
+}
+
+.attach-thumb:disabled {
+  cursor: default;
+}
+
+.attach-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.attach-thumb-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: var(--text-faint);
+}
+
+.attach-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.attach-file-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius);
+  background: var(--accent-fill);
+  color: var(--text-dim);
+}
+
+.attach-file-text {
+  flex: 1 1 160px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.attach-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-medium);
+}
+
+.attach-file-meta {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+.attach-file-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.attach-file-error {
+  flex-basis: 100%;
+  color: var(--status-critical);
+  font-size: var(--text-xs);
+}
+
+/* ------------------------------------------------------------ full-screen */
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--backdrop);
+  color: var(--text);
+}
+
+.lightbox-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.lightbox-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-md);
+}
+
+.lightbox-count {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
+
+.lightbox-actions {
+  display: inline-flex;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+}
+
+.lightbox-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+
+.lightbox-image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 56px;
+  padding: 0;
+  background: var(--surface);
+}
+
+.lightbox-nav.is-prev { left: var(--space-4); }
+.lightbox-nav.is-next { right: var(--space-4); }
+
+.lightbox-note {
+  min-height: var(--space-5);
+  padding-bottom: var(--space-2);
+  text-align: center;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}

@@ -47,6 +47,8 @@ import { useTemplates } from '../state/useTemplates'
 import { GitLayer, gitTitle } from './git/GitLayer'
 import { useGitStatus } from './git/useGitStatus'
 import { SidePanel } from './SidePanel'
+import { accountLine, switchChatAccount, useAccounts } from '../accounts/useAccounts'
+import { accountName, MAIN_ACCOUNT_ID } from '../../shared/accounts'
 import './ChatPane.css'
 
 const NO_ITEMS: RibbonItem[] = []
@@ -179,6 +181,10 @@ export function ChatPane({
   const tab = tabs.find((t) => t.id === tabId)
   // Stage 6: the server this chat runs on, as main last said.
   const servers = useAppStore((s) => s.servers)
+  // Учётки: a local chat's account, shown and changed only when there is more than one.
+  const accounts = useAccounts()
+  const several = accounts.accounts.length > 1 && tab !== undefined && tab.server === undefined
+  const accountId = tab?.accountId ?? MAIN_ACCOUNT_ID
   const server = tab?.server ? servers.find((s) => s.id === tab.server!.hostId) : undefined
   const serverAway = server !== undefined && server.state !== 'online' && server.state !== 'connecting'
   /** A changed host key is a danger of its own (R5): the strip says what main said, in red. */
@@ -452,6 +458,7 @@ export function ChatPane({
               : null
           }
           agentsCount={agentsCount}
+          {...(several ? { account: accountName(accounts, accountId) } : {})}
           server={server}
           {...(server ? { onReconnect: () => void window.qclod.connectServer(server.id).catch(() => undefined) } : {})}
           {...(server && onOpenServerChecklist ? { onShowChecklist: () => onOpenServerChecklist(server.id) } : {})}
@@ -655,6 +662,15 @@ export function ChatPane({
               started={status !== 'stopped'}
               remote={remote}
               onToggleRemote={toggleRemote}
+              {...(several
+                ? {
+                    account: {
+                      value: accountId,
+                      options: accounts.accounts.map((a) => ({ value: a.id, label: a.name, secondary: accountLine(a) })),
+                      onChange: (id: string) => void switchChatAccount(tabId, id)
+                    }
+                  }
+                : {})}
             />
           </div>
         </div>

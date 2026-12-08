@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { CHANNELS } from '../shared/channels'
 import type { VoiceErrorCode, VoiceEvent, VoiceModelId, VoiceModelsSnapshot } from '../shared/voice'
 import type { VpnCheck, VpnMode, VpnView } from '../shared/vpn'
+import type { AccountLoginProgress, AccountsView } from '../shared/accounts'
 import type {
   EnvironmentReport,
   LoginProgress,
@@ -37,6 +38,7 @@ import type {
   ServerView,
   SshPrompt,
   SshPromptAnswer,
+  FilePreview,
   ViewerContent,
   // этап 7
   CommitResult,
@@ -314,6 +316,9 @@ const api = {
   /** A file for the viewer, here or on the tab's server. */
   readForViewer: (source: FileSource, tabId: TabId, path: string): Promise<ViewerContent> =>
     ipcRenderer.invoke(CHANNELS.viewerRead, source, tabId, path),
+  /** A local file for a card: its size and a thumbnail (≤ 512 px) made by main. */
+  previewFile: (tabId: TabId, path: string): Promise<FilePreview> =>
+    ipcRenderer.invoke(CHANNELS.filesPreview, tabId, path),
   /** A server's file, downloaded and opened with the default program. */
   downloadAndOpen: (tabId: TabId, path: string): Promise<'opened' | 'revealed' | null> =>
     ipcRenderer.invoke(CHANNELS.viewerDownloadOpen, tabId, path),
@@ -389,6 +394,32 @@ const api = {
     /** Opens tg://socks for the fixed port (main knows it). Resolves with the link. */
     openTelegram: (): Promise<string> => ipcRenderer.invoke(CHANNELS.vpnTelegram),
     onChanged: (cb: (v: VpnView) => void) => on(CHANNELS.vpnChanged, cb)
+  },
+  // — учётки: профили Claude Code. Calls that change the list answer with the new one.
+  accounts: {
+    get: (): Promise<AccountsView> => ipcRenderer.invoke(CHANNELS.accountsGet),
+    /** Asks every account's `claude auth status` again. */
+    refresh: (): Promise<AccountsView> => ipcRenderer.invoke(CHANNELS.accountsRefresh),
+    /** `starter`: a copy of the main profile's settings.json, CLAUDE.md and MCP servers. */
+    add: (name: string, starter: boolean): Promise<AccountsView> => ipcRenderer.invoke(CHANNELS.accountsAdd, name, starter),
+    rename: (id: string, name: string): Promise<AccountsView> => ipcRenderer.invoke(CHANNELS.accountsRename, id, name),
+    /** Its chats go back to «Основная», then the profile's folder is deleted. */
+    remove: (id: string): Promise<AccountsView> => ipcRenderer.invoke(CHANNELS.accountsRemove, id),
+    move: (id: string, by: -1 | 1): Promise<AccountsView> => ipcRenderer.invoke(CHANNELS.accountsMove, id, by),
+    setOptions: (o: { defaultId?: string; switchOnLimit?: boolean }): Promise<AccountsView> =>
+      ipcRenderer.invoke(CHANNELS.accountsSetOptions, o),
+    /** `claude auth login` under the profile; progress comes as onLoginProgress. */
+    login: (id: string): Promise<void> => ipcRenderer.invoke(CHANNELS.accountsLogin, id),
+    loginCode: (id: string, code: string): Promise<void> => ipcRenderer.invoke(CHANNELS.accountsLoginCode, id, code),
+    loginCancel: (id: string): Promise<void> => ipcRenderer.invoke(CHANNELS.accountsLoginCancel, id),
+    logout: (id: string): Promise<AccountsView> => ipcRenderer.invoke(CHANNELS.accountsLogout, id),
+    /** The chat goes on under that account; false — it did not move. */
+    setTab: (tabId: TabId, id: string): Promise<'resumed' | 'fresh' | false> =>
+      ipcRenderer.invoke(CHANNELS.accountsSetTab, tabId, id),
+    /** A new chat in that folder under the account. */
+    newChat: (cwd: string, id: string): Promise<TabState | null> => ipcRenderer.invoke(CHANNELS.accountsNewChat, cwd, id),
+    onChanged: (cb: (v: AccountsView) => void) => on(CHANNELS.accountsChanged, cb),
+    onLoginProgress: (cb: (p: AccountLoginProgress) => void) => on(CHANNELS.accountsLoginProgress, cb)
   }
 }
 

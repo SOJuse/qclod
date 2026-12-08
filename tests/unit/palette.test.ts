@@ -216,6 +216,8 @@ describe('Ctrl+K: поиск по всему', () => {
       ['files', 'Файлы'],
       // этап 6: one line in PALETTE_PROVIDERS (сверка F16).
       ['servers', 'Серверы'],
+      // учётки: «Новый чат с учёткой …»
+      ['accounts', 'Учётки'],
       ['commands', 'Команды'],
 
       ['templates', 'Шаблоны'],

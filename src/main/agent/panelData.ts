@@ -7,6 +7,7 @@ import type {
   BackgroundTask,
   EffortLevel,
   LimitWindow,
+  ChromeInfo,
   McpServerInfo,
   ModelOption,
   PanelData,
@@ -194,6 +195,11 @@ export class PanelCollector {
   setMcp(list: McpServerInfo[]): Partial<PanelData> {
     this.mcpIsLive = true
     return this.patch({ mcp: list })
+  }
+
+  /** «Связь с Chrome» (phone-chrome): how the session started it, and what the CLI says of it. */
+  setChrome(chrome: ChromeInfo): Partial<PanelData> {
+    return this.patch({ chrome })
   }
 
   /**

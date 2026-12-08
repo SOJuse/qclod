@@ -45,6 +45,8 @@ interface Props {
   onReload?: () => void
   /** The agent works: the restart waits for a «да» here. */
   reloadAsk?: { onConfirm: () => void; onCancel: () => void } | null
+  /** Учётки: the chat's account name — only when there is more than one. */
+  account?: string
 }
 
 /** The Git button's hint, by state. */
@@ -87,7 +89,8 @@ export function ChatHeader({
   gitState = 'ok',
   gitHint,
   onReload,
-  reloadAsk = null
+  reloadAsk = null,
+  account
 }: Props): JSX.Element {
   const panelLabel = panelShown ? 'Скрыть панель' : 'Показать панель'
   // A new chat is named after its folder: the name once is enough.
@@ -118,6 +121,11 @@ export function ChatHeader({
       {!server && serverGone && (
         <span className="server-badge is-gone" data-testid="server-badge-gone">
           Сервер удалён
+        </span>
+      )}
+      {account !== undefined && (
+        <span className="chat-header-account" data-testid="chat-header-account" title={`Учётка: ${account}`}>
+          {account}
         </span>
       )}
       <span className="chat-header-status" data-testid="chat-header-status" data-status={status}>

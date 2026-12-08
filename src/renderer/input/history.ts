@@ -1,3 +1,5 @@
+import { isServiceText } from '../../shared/serviceText'
+
 const DEFAULT_LIMIT = 500
 
 /**
@@ -36,12 +38,14 @@ export class InputHistory {
 
   /**
    * Replaces the entries (oldest first), as the tab's own messages are the
-   * source of truth. Browsing, if it is going on, keeps its place.
+   * source of truth. Browsing, if it is going on, keeps its place. The CLI's
+   * own markers («[Request interrupted by user]») are never an entry, even
+   * when a bubble of an older build or a transcript brought one along.
    */
   setEntries(entries: string[]): void {
     const kept: string[] = []
     for (const text of entries) {
-      if (text.trim() === '') continue
+      if (text.trim() === '' || isServiceText(text)) continue
       if (kept[kept.length - 1] === text) continue
       kept.push(text)
     }
@@ -55,7 +59,7 @@ export class InputHistory {
 
   push(text: string): void {
     this.reset()
-    if (text.trim() === '') return
+    if (text.trim() === '' || isServiceText(text)) return
     if (this.items[0] === text) return
     this.items.unshift(text)
     if (this.items.length > this.limit) this.items.length = this.limit

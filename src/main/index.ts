@@ -20,7 +20,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { statfs } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { APP_ID } from '../shared/appId'
 import { AFTER_HANG, RELOAD_PARAM } from '../shared/reloadReason'
 import {
@@ -56,6 +56,7 @@ import { readTaskbarLight } from './system/systemTheme'
 import { CHANNELS } from '../shared/channels'
 import { AgentSessionManager } from './agent/AgentSessionManager'
 import { createDriverFactory } from './agent/createDriver'
+import { cliKnowsChrome } from './agent/chromeSupport'
 import { PermissionBroker } from './agent/permissions'
 import { loadRules, saveRules } from './agent/permissionStore'
 import { SessionHistory } from './agent/sessionHistory'
@@ -113,6 +114,12 @@ import { ModelStore } from './voice/modelStore'
 import { modelsRoot } from './voice/modelsRoot'
 import { createVpnService, registerVpnIpc } from './vpn/vpnIpc'
 import { cudaReady, detectNvidia, VC_REDIST_URL, vcRuntimeReady } from './voice/nvidia'
+import { AccountService } from './accounts/AccountService'
+import { agentCommand, readAccountStatus, runLogout } from './accounts/accountStatus'
+import { copyConversation, mainConfigFile } from './accounts/profiles'
+import { registerAccountsIpc } from './accounts/accountsIpc'
+import { ACCOUNT_TEXTS } from '../shared/accounts'
+import { LIMIT_FALLBACK_MS } from '../core/autonomy/constants'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -482,9 +489,96 @@ if (gotLock) void app.whenReady().then(async () => {
     return seam > 0 ? seam : settings.autoAnswerMinutes * 60_000
   }
 
+  // Учётки: профили Claude Code (CLAUDE_CONFIG_DIR) в userData/accounts/<id>.
+  // Under the fixture nothing is asked of a real CLI: every profile answers by
+  // itself, and a login takes a code (buildFlags.d.ts).
+  const fakeAccounts = __QCLOD_TEST_SEAMS__ && Boolean(process.env['QCLOD_FAKE_SDK'])
+  const fakeLoggedIn = new Map<string, boolean>()
+  const accounts: AccountService = new AccountService({
+    userData,
+    mainDir: () => claudeConfigDir(process.env, homedir()),
+    mainConfigFile: () => mainConfigFile(process.env, homedir()),
+    readStatus: async (env) => {
+      if (__QCLOD_TEST_SEAMS__ && fakeAccounts) {
+        const dir = env['CLAUDE_CONFIG_DIR'] ?? 'main'
+        // A new profile starts logged out (QCLOD_FAKE_ACCOUNTS_IN=1: in); the main one (whatever folder it is) in.
+        const inside =
+          fakeLoggedIn.get(dir) ??
+          (process.env['QCLOD_FAKE_ACCOUNTS_IN'] === '1' || !dir.startsWith(join(userData, 'accounts')))
+        return inside ? { loggedIn: true, email: `${basename(dir)}@test`, plan: 'max' } : { loggedIn: false }
+      }
+      return readAccountStatus(locateAgent(settings.agentPath, process.env), env)
+    },
+    logout: async (env) => {
+      if (__QCLOD_TEST_SEAMS__ && fakeAccounts) {
+        fakeLoggedIn.set(env['CLAUDE_CONFIG_DIR'] ?? 'main', false)
+        return
+      }
+      await runLogout(locateAgent(settings.agentPath, process.env), env)
+    },
+    startLogin: (env, onProgress) => {
+      if (__QCLOD_TEST_SEAMS__ && fakeAccounts) {
+        const timer = setTimeout(() => onProgress({ state: 'waitingCode', url: 'https://claude.ai/oauth/fake' }), 20)
+        return {
+          sendCode: () => {
+            fakeLoggedIn.set(env['CLAUDE_CONFIG_DIR'] ?? 'main', true)
+            onProgress({ state: 'done' })
+          },
+          cancel: () => clearTimeout(timer)
+        }
+      }
+      const agent = locateAgent(settings.agentPath, process.env)
+      const [file, args] = agentCommand(agent, ['auth', 'login'])
+      let login: ServerLogin | null = null
+      let cancelled = false
+      void loadPty().then((pty) => {
+        if (cancelled) return
+        login = new ServerLogin({
+          spawnPty: pty ? (f, a, o) => pty(f, a, { ...o, name: 'xterm-256color' }) : pipePty,
+          onProgress,
+          recheck: async () => {
+            const s = await readAccountStatus(agent, env)
+            return { loggedIn: s.loggedIn, ...(s.email ? { email: s.email } : {}), claudePath: null, claudeVersion: null }
+          },
+          platform: process.platform,
+          userData
+        })
+        login.startCommand(file, args, env)
+      })
+      return {
+        sendCode: (code) => login?.sendCode(code),
+        cancel: () => {
+          cancelled = true
+          login?.cancel()
+        }
+      }
+    },
+    onChanged: (view) => send(CHANNELS.accountsChanged, view),
+    onLoginProgress: (p) => send(CHANNELS.accountsLoginProgress, p),
+    onMainLoggedIn: () => void controller.afterLogin()
+  })
+  void accounts.refresh()
+
   // One autonomy core per tab (autonomy/autonomyHost.ts). The controller does
   // not exist yet, so the host reaches it through these.
   const autonomy = new AutonomyHost({
+    // Учётки: at a limit the chat moves to the next account that can take it,
+    // when the setting says so; the account's reset is remembered either way.
+    accounts: {
+      canSwitch: (id, limit) => {
+        const from = controller.accountOf(id)
+        accounts.markLimited(from, limit.resetsAt ?? Date.now() + LIMIT_FALLBACK_MS)
+        return accounts.switchOnLimit && accounts.nextFor(from) !== null
+      },
+      switchAtLimit: async (id) => {
+        const from = controller.accountOf(id)
+        const to = accounts.nextFor(from)
+        if (!to) return false
+        broker.cancelTab(id)
+        controller.notice(id, ACCOUNT_TEXTS.limitSwitched(accounts.nameOf(from), accounts.nameOf(to)), 'info')
+        return (await controller.switchAccount(id, to, { auto: true })) !== false
+      }
+    },
     controller: {
       list: () => controller.list(),
       revive: (id) => controller.revive(id),
@@ -648,6 +742,15 @@ if (gotLock) void app.whenReady().then(async () => {
     confirmAutoAllow: () => confirmAutoAllow(mainWindow),
     // The same length the core counts down; under the e2e seam a fraction.
     autoAnswerMinutes: () => autoAnswerMs() / 60_000,
+    // «Связь с Chrome» (phone-chrome). Under the fixture no CLI is asked:
+    // QCLOD_FAKE_CHROME_FLAG=0 plays one that does not know --chrome.
+    chrome: {
+      enabled: () => settings.chrome,
+      knows: (path) =>
+        __QCLOD_TEST_SEAMS__ && process.env['QCLOD_FAKE_SDK']
+          ? Promise.resolve(process.env['QCLOD_FAKE_CHROME_FLAG'] !== '0')
+          : cliKnowsChrome(path)
+    },
     onClosed: (id) => broker.clearSession(id)
   })
   // e2e asks whether a chat still holds its agent session (stage2.spec.ts).
@@ -677,11 +780,13 @@ if (gotLock) void app.whenReady().then(async () => {
     __QCLOD_TEST_SEAMS__ && fake
       ? new SessionHistory({ listSessions: async () => (fake.sessions ?? []) as never })
       : await import('./agent/sessionHistory').then((m) => m.createSessionHistory())
-  const transcript = async (sessionId: string, cwd: string): Promise<unknown[]> => {
-    if (!__QCLOD_TEST_SEAMS__ || !fake) return loadTranscript(sessionId, cwd)
+  // configDir (учётки): the transcript of a chat under another profile is read from that profile.
+  const transcript = async (sessionId: string, cwd: string, configDir?: string): Promise<unknown[]> => {
+    const env = configDir ? { ...process.env, CLAUDE_CONFIG_DIR: configDir } : process.env
+    if (!__QCLOD_TEST_SEAMS__ || !fake) return loadTranscript(sessionId, cwd, env)
     const scripted = fake.messages?.[sessionId]
     if (scripted) return scripted
-    return process.env['CLAUDE_CONFIG_DIR'] ? loadTranscript(sessionId, cwd) : []
+    return env['CLAUDE_CONFIG_DIR'] ? loadTranscript(sessionId, cwd, env) : []
   }
 
   // userData/layout.json: the split, the active chat, the projects. The
@@ -692,6 +797,18 @@ if (gotLock) void app.whenReady().then(async () => {
   const controller: TabController = new TabController({
     manager,
     autonomy,
+    accounts: {
+      has: (id) => accounts.has(id),
+      defaultId: () => accounts.defaultId,
+      configDir: (id) => accounts.configDir(id),
+      copyConversation: (sessionId, cwd, fromId, toId) => {
+        const result = copyConversation(sessionId, cwd, accounts.stateDir(fromId), accounts.stateDir(toId))
+        if (!result.ok) console.warn('[accounts] разговор не перенесён:', result.reason)
+        return result.ok
+      },
+      name: (id) => accounts.nameOf(id),
+      noteLimits: (id, limits) => accounts.noteLimits(id, limits)
+    },
     storeDir: userData,
     layout,
     defaultCwd: pickDefaultCwd(app.isPackaged, process.cwd(), homedir()),
@@ -1006,6 +1123,13 @@ if (gotLock) void app.whenReady().then(async () => {
       saveSettings(userData, settings)
       send(CHANNELS.settingsChanged, settings)
     }
+  })
+  registerAccountsIpc({
+    accounts,
+    tabs: () => controller.list(),
+    switchTab: (tabId, accountId) => controller.switchAccount(tabId, accountId),
+    beforeSwitch: (tabId) => broker.cancelTab(tabId),
+    newChat: (cwd, accountId) => controller.create(cwd, { ...settings.defaults }, undefined, undefined, undefined, accountId)
   })
   // этап 7: the owner's prompt templates, userData/templates.json (решение 2).
   const templates = new TemplateLibrary(userData)

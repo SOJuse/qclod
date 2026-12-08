@@ -35,6 +35,7 @@ import { agentRef, relayInstruction, subagentRoute, type RelayMeta } from './sub
 import type { AskedQuestion as CoreQuestion, AutonomyInput } from '../../core/autonomy/types'
 import type { ToolPermissionContext } from './permissionContext'
 import { parseExtraFlags } from './launchFlags'
+import { chromeLaunch, chromeStatus } from './chromeSupport'
 import { MAX_QUEUED, QueueController } from './queueController'
 import { PanelCollector, readProjectSettings } from './panelData'
 import { BackgroundTracker } from './backgroundTasks'
@@ -117,6 +118,12 @@ export interface AgentSessionOptions {
   server?: TabServer
   /** Stage 6: a relay notice that asks for a system notification (alertNotification). */
   onAlert?: (text: string) => void
+  /**
+   * «Связь с Chrome» (phone-chrome): the setting, read on every start, and
+   * whether this Claude Code knows --chrome. A local chat only; without it
+   * no --chrome is ever added.
+   */
+  chrome?: { enabled: () => boolean; knows: (executablePath: string) => Promise<boolean> }
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -328,6 +335,8 @@ export class AgentSession {
   private refreshTimer: ReturnType<typeof setInterval> | null = null
   /** Repeats asked since the servers were last all settled. */
   private mcpPolls = 0
+  /** How this process started Claude in Chrome; undefined for a server chat or without the option. */
+  private chromeLaunch: 'on' | 'off' | 'unsupported' | undefined
 
   constructor(options: AgentSessionOptions) {
     this.options = options
@@ -882,13 +891,25 @@ export class AgentSession {
       )
     }
 
+    // Claude in Chrome: under the SDK the CLI ignores its own «Enabled by
+    // default», so a local chat asks for it with --chrome (phone-chrome).
+    let extraArgs = flags.args
+    this.chromeLaunch = undefined
+    const chrome = this.options.chrome
+    if (!this.options.server && chrome) {
+      const decided = await chromeLaunch(chrome.enabled(), flags.args, () => chrome.knows(executablePath))
+      extraArgs = decided.args
+      this.chromeLaunch = decided.launch
+      this.emitPanel(this.collector.setChrome({ launch: decided.launch }))
+    }
+
     const driverOptions: DriverOptions = {
       cwd: this.options.cwd,
       executablePath,
       model: this.options.overrides.model,
       // The relay knows Qclod's own modes («авто-да» is its core's): it gets the mode as it is.
       permissionMode: this.options.server ? this.mode : sdkPermissionMode(this.mode),
-      extraArgs: flags.args,
+      extraArgs,
       resume: resumeId,
       ...(this.options.server ? { server: this.options.server } : {}),
       canUseTool: (toolName, input, opts) => this.onToolPermission(toolName, input, opts)
@@ -1469,6 +1490,15 @@ export class AgentSession {
     if (this.disposed || this.driver !== driver) return
     if (mcp.length > 0) this.emitPanel(this.collector.setMcp(mcp))
     this.pollMcpWhileWaiting(mcp)
+    await this.refreshChrome(driver)
+  }
+
+  /** What the CLI says of Claude in Chrome, when the session asked for it (phone-chrome). */
+  private async refreshChrome(driver: AgentDriver): Promise<void> {
+    if (this.chromeLaunch !== 'on' || !driver.chromeStatus) return
+    const status = chromeStatus(await driver.chromeStatus().catch(() => null))
+    if (!status || this.disposed || this.driver !== driver) return
+    this.emitPanel(this.collector.setChrome({ launch: 'on', ...status }))
   }
 
   private pollMcpWhileWaiting(mcp: McpServerInfo[], opts: { failed?: boolean } = {}): void {

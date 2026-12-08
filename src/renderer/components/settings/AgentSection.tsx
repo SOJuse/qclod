@@ -5,7 +5,7 @@ import {
   type PermissionMode
 } from '../../../shared/types'
 import { EFFORT_LABEL, MODE_LABEL } from '../../labels'
-import { Field, Group, save } from './parts'
+import { Field, Group, save, Toggle } from './parts'
 import type { SettingsSectionProps } from './types'
 
 export function AgentSection({ settings, patch, models, focusField }: SettingsSectionProps): JSX.Element {
@@ -81,6 +81,17 @@ export function AgentSection({ settings, patch, models, focusField }: SettingsSe
             onBlur={(e) => save(patch, { defaults: { extraFlags: e.target.value } })}
           />
         </Field>
+        <Toggle
+          id="chrome"
+          label="Связь с Chrome"
+          checked={settings.chrome}
+          onChange={(chrome) => save(patch, { chrome })}
+        />
+        <p className="field-hint">
+          Claude in Chrome: агент может открывать страницы и работать в вашем Chrome через расширение — как
+          в терминале. Запущенный из Qclod, Claude Code сам связь не включает, поэтому Qclod передаёт ему
+          --chrome (если эта версия его знает). Действует на новые и перезапущенные чаты; не для серверных.
+        </p>
       </Group>
 
       <Group title="Файлы в ответах">

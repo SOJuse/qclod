@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ServerView } from '../../shared/types'
 import { ServerAccount } from './servers/ServerLoginDialog'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import type { LimitWindow, McpServerInfo, PanelData, RemoteInfo } from '../../shared/types'
+import type { ChromeInfo, LimitWindow, McpServerInfo, PanelData, RemoteInfo } from '../../shared/types'
 import { plural, untilReset, usd } from '../../shared/format'
 import { contextLevel } from '../chat/contextLevel'
 import { LevelIcon, levelLabel } from '../ui/icons'
@@ -156,6 +156,7 @@ export function SidePanel({ data, started, remote, onRemote, mode, active, onClo
       </Section>
 
       <Section title="MCP">
+        {data.chrome && <ChromeLine chrome={data.chrome} mcp={data.mcp} />}
         {data.mcp.length > 0 ? <McpList servers={data.mcp} /> : <Empty started={started} text="Серверов нет" />}
       </Section>
 
@@ -196,6 +197,61 @@ export function SidePanel({ data, started, remote, onRemote, mode, active, onClo
         )}
       </div>
     </aside>
+  )
+}
+
+/** The CLI's name for its Claude in Chrome server. */
+const CHROME_SERVER = 'claude-in-chrome'
+
+/**
+ * «Связь с Chrome» in one line (phone-chrome): what the session asked for,
+ * then what the CLI says — its claude-in-chrome server and its /chrome state.
+ */
+export function chromeView(
+  chrome: ChromeInfo,
+  mcp: McpServerInfo[]
+): { status: McpServerInfo['status']; text: string; title?: string } {
+  if (chrome.launch === 'off') return { status: 'disabled', text: 'выключена в настройках' }
+  if (chrome.launch === 'unsupported') {
+    return { status: 'disabled', text: 'эта версия Claude Code не умеет', title: 'Claude Code не знает флаг --chrome — обновите его' }
+  }
+  if (chrome.blocked === 'policy') return { status: 'failed', text: 'запрещена организацией' }
+  if (chrome.blocked === 'subscription') return { status: 'failed', text: 'нужна подписка claude.ai' }
+  const server = mcp.find((s) => s.name === CHROME_SERVER)
+  if (chrome.installed === false) {
+    return {
+      status: 'needs-auth',
+      text: 'расширение не найдено',
+      title: 'Установите расширение Claude in Chrome: claude.ai/chrome'
+    }
+  }
+  if (server) {
+    const status = server.status
+    if (status === 'connected') {
+      return {
+        status,
+        text: 'включена',
+        title: 'Агент может работать в Chrome через расширение Claude in Chrome; браузер подхватится при первом обращении'
+      }
+    }
+    return { status, text: MCP_LABEL[status] ?? status }
+  }
+  // Asked for, but the CLI has said nothing of it yet — or, after init, did not wire it up.
+  return mcp.length > 0
+    ? { status: 'failed', text: 'Claude Code не включил', title: 'Сервер claude-in-chrome не поднялся: нет входа через claude.ai или его запрещает политика' }
+    : { status: 'pending', text: 'ждёт' }
+}
+
+function ChromeLine({ chrome, mcp }: { chrome: ChromeInfo; mcp: McpServerInfo[] }): JSX.Element {
+  const view = chromeView(chrome, mcp)
+  return (
+    <ul className="panel-mcp" data-testid="panel-chrome" data-state={view.status}>
+      <li className={`is-${view.status}`} title={view.title}>
+        <span className="panel-mcp-dot" aria-hidden />
+        <span className="panel-mcp-name">Chrome</span>
+        <span className="panel-dim">{view.text}</span>
+      </li>
+    </ul>
   )
 }
 

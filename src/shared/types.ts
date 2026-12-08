@@ -375,6 +375,23 @@ export interface PanelData {
   autonomy: AutonomyView
   /** этап 4: what a token costs, for a subagent's estimate; null until the first result. */
   costRates: CostRates | null
+  /** «Связь с Chrome» of a local chat (phone-chrome); absent for a server chat. */
+  chrome?: ChromeInfo
+}
+
+/** Claude in Chrome as the session started it and as the CLI reports it. */
+export interface ChromeInfo {
+  /**
+   * on: started with --chrome; off: the setting is off (or the person's own
+   * --no-chrome); unsupported: this Claude Code does not know the flag.
+   */
+  launch: 'on' | 'off' | 'unsupported'
+  /** The CLI's /chrome state, when it answers: the extension found on this machine. */
+  installed?: boolean
+  /** The session's Claude in Chrome server is up. */
+  connected?: boolean
+  /** Why the CLI would not wire it up: the organization forbids it, or no claude.ai subscription. */
+  blocked?: 'policy' | 'subscription'
 }
 
 // ----------------------------------------------------- stage 3: autonomy
@@ -609,6 +626,12 @@ export interface AppSettings {
   autoAnswerMinutes: number
   /** Start Qclod when Windows starts (an installed build only). */
   openAtLogin: boolean
+  /**
+   * «Связь с Chrome»: a local chat's Claude Code starts with --chrome (Claude
+   * in Chrome) when the CLI knows the flag. Under the SDK the CLI ignores its
+   * own «Enabled by default» — the host has to ask (phone-chrome).
+   */
+  chrome: boolean
   /** Stage 5: voice input — the chosen model and the replacement dictionary. */
   voice: VoiceSettings
   defaults: LaunchOverrides

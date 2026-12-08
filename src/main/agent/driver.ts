@@ -59,6 +59,12 @@ export interface AgentDriver {
    */
   setRemoteControl(enabled: boolean, name?: string): Promise<RemoteLink | null>
   /**
+   * The CLI's /chrome state (get_chrome_dialog: allowed, subscriber,
+   * installed, connected…) as it sends it; null when this SDK or CLI cannot say.
+   * Optional: a server chat's driver has none (phone-chrome).
+   */
+  chromeStatus?(): Promise<unknown>
+  /**
    * Ends the session. `detachOnly` (stage 6): a relay driver lets go of the
    * server's session and leaves its agent running; local drivers ignore it.
    */

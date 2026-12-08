@@ -122,6 +122,8 @@ export interface DriverOptions {
   server?: TabServer | undefined
   /** Stage 6, the relay: claude's environment (the login shell's PATH). Absent — the process's own. */
   env?: Record<string, string | undefined> | undefined
+  /** Учётки: the profile's CLAUDE_CONFIG_DIR; absent — the main profile (no variable). Local chats only. */
+  configDir?: string | undefined
 }
 
 export type DriverFactory = (options: DriverOptions) => AgentDriver | Promise<AgentDriver>

@@ -1198,6 +1198,8 @@ export function createFakeSdk(script = {}) {
         // seen on a live session): rejected, the assistant's error, and a result
         // with is_error — the last one is made when the turn ends.
         case 'limitHit': {
+          // Учётки: a limit of the main profile alone — a session under another one goes through.
+          if (step.mainOnly && script.configDir) break
           limitPlays += 1
           if (step.times !== undefined && limitPlays > step.times) break
           const resetsAt = Date.now() + step.resetsInMs

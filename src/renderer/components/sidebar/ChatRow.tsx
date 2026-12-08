@@ -4,6 +4,8 @@ import { DRAG_CHAT, DRAG_IN_ROW } from '../../app/paneOps'
 import type { TabId, TabState } from '../../../shared/types'
 import { REMOTE_STATE_LABEL } from '../../../shared/remote'
 import { STATUS_LABEL } from '../../labels'
+import { accountName } from '../../../shared/accounts'
+import { useAccounts } from '../../accounts/useAccounts'
 
 /** The chat's Remote Control word, or null while it is off: then the row says nothing of it. */
 function remoteWord(tab: TabState): string | null {
@@ -28,6 +30,9 @@ interface Props {
  */
 export function ChatRow({ tab, active, inPane, onActivate, onClose }: Props): JSX.Element {
   const remote = remoteWord(tab)
+  // Учётки: the chat's account, when there is more than one (a server chat's is the server's).
+  const accounts = useAccounts()
+  const account = accounts.accounts.length > 1 && !tab.server ? accountName(accounts, tab.accountId) : null
   return (
     <div
       data-testid="tab"
@@ -35,7 +40,7 @@ export function ChatRow({ tab, active, inPane, onActivate, onClose }: Props): JS
       className={`tab${active ? ' is-active' : ''}${inPane && !active ? ' is-in-pane' : ''}${
         tab.badge ? ' has-badge' : ''
       }`}
-      title={`${tab.cwd}\n${STATUS_LABEL[tab.status]}${remote ? `\nRemote Control: ${remote}` : ''}`}
+      title={`${tab.cwd}\n${STATUS_LABEL[tab.status]}${account ? `\nУчётка: ${account}` : ''}${remote ? `\nRemote Control: ${remote}` : ''}`}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_CHAT, tab.id)
@@ -55,6 +60,11 @@ export function ChatRow({ tab, active, inPane, onActivate, onClose }: Props): JS
     >
       <span className={`tab-status is-${tab.status}`} aria-hidden />
       <span className="tab-title">{tab.title}</span>
+      {account && (
+        <span className="tab-account" data-testid="tab-account">
+          {account}
+        </span>
+      )}
       {tab.remote && remote && (
         // Its own icon, not a second dot: two dots side by side read as one.
         <Smartphone

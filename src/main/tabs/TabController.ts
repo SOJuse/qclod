@@ -26,11 +26,29 @@ import { EMPTY_PANEL } from '../agent/panelData'
 import { classifyStartFailure, LOGIN_NEEDED_TEXT } from '../agent/startFailure'
 import { attentionFrom } from '../notifications'
 import type { AgentSessionManager } from '../agent/AgentSessionManager'
+import { ACCOUNT_TEXTS, accountOf, MAIN_ACCOUNT_ID } from '../../shared/accounts'
 
 export interface TabHistory {
   list: (cwd: string) => Promise<SessionSummary[]>
-  /** A past conversation, read from its transcript in the folder it ran in. */
-  transcript: (sessionId: string, cwd: string) => Promise<unknown[]>
+  /**
+   * A past conversation, read from its transcript in the folder it ran in;
+   * `configDir` (учётки) — under that profile rather than the main one.
+   */
+  transcript: (sessionId: string, cwd: string, configDir?: string) => Promise<unknown[]>
+}
+
+/** Учётки, as the tabs need them (accounts/AccountService.ts). */
+export interface TabAccounts {
+  has(id: string): boolean
+  /** The account a new local chat gets. */
+  defaultId(): string
+  /** The profile's CLAUDE_CONFIG_DIR; null for «Основная» (or one that is gone). */
+  configDir(id: string | undefined): string | null
+  /** The conversation's transcript copied from one account's profile to another's; false — it could not be. */
+  copyConversation(sessionId: string, cwd: string, fromId: string, toId: string): boolean
+  name(id: string | undefined): string
+  /** What a chat of that account saw of its limits. */
+  noteLimits?(id: string, limits: PanelData['limits']): void
 }
 
 /** What the autonomy host (autonomy/autonomyHost.ts) is told about the tabs and their sessions. */
@@ -50,6 +68,8 @@ export interface AutonomyHooks {
 
 export interface TabControllerDeps {
   manager: AgentSessionManager
+  /** Учётки; without them every local chat is «Основная». */
+  accounts?: TabAccounts
   autonomy?: AutonomyHooks
   storeDir: string
   /** userData/layout.json: the split, the active chat, the projects. */
@@ -117,8 +137,8 @@ export class TabController {
    * revision no newer than its own.
    */
   private readonly ribbonRevs = new Map<TabId, number>()
-  /** The plan's windows as last reported; they are the account's, not a tab's. */
-  private planLimits: PanelData['limits'] | null = null
+  /** The plan's windows as last reported, by account (учётки): they are the account's, not a tab's. */
+  private readonly planLimits = new Map<string, PanelData['limits']>()
   /**
    * Tabs whose session is being swapped — restart, retry, recovery — from
    * before the old one closes until the new one is up. While a tab is here
@@ -199,6 +219,8 @@ export class TabController {
         ...(tab.lastSessionId ? { lastSessionId: tab.lastSessionId } : {}),
         ...(tab.autonomy ? { autonomy: tab.autonomy } : {}),
         ...(tab.server ? { server: { ...tab.server } } : {}),
+        // An account deleted meanwhile: the chat is «Основная» again.
+        ...(tab.accountId && this.deps.accounts?.has(tab.accountId) ? { accountId: tab.accountId } : {}),
         status: 'stopped',
         badge: false,
         // A server's folder is not looked for here (stage 6).
@@ -239,8 +261,11 @@ export class TabController {
     /** A conversation to continue, set before the session is ever started. */
     lastSessionId?: string,
     /** Stage 6: the chat runs on this server, through its relay. */
-    server?: TabServer
+    server?: TabServer,
+    /** Учётки: the chat's account; absent — the default one from the settings. */
+    accountId?: string
   ): TabState {
+    const account = server ? undefined : this.accountFor(accountId)
     const tab: TabState = {
       id: randomUUID(),
       cwd,
@@ -248,6 +273,7 @@ export class TabController {
       overrides,
       ...(lastSessionId ? { lastSessionId } : {}),
       ...(server ? { server: { hostId: server.hostId } } : {}),
+      ...(account ? { accountId: account } : {}),
       status: 'stopped',
       badge: false,
       missingCwd: server ? false : !isDirectory(cwd)
@@ -283,7 +309,22 @@ export class TabController {
     // leaves the first one running: an orphan agent whose own init overwrites
     // the stored id with a throwaway. On a server it goes as session.open's
     // resume (сверка F21).
-    return this.create(cwd, {}, title, sessionId, hostId ? { hostId } : undefined)
+    // The past conversations listed are the main profile's (учётки): it opens there.
+    return this.create(cwd, {}, title, sessionId, hostId ? { hostId } : undefined, MAIN_ACCOUNT_ID)
+  }
+
+  /** Учётки: the account a new chat gets — the one asked for if it exists, else the default; none for «Основная». */
+  private accountFor(asked: string | undefined): string | undefined {
+    const accounts = this.deps.accounts
+    if (!accounts) return undefined
+    const id = asked !== undefined && accounts.has(asked) ? asked : accounts.defaultId()
+    return id === MAIN_ACCOUNT_ID || !accounts.has(id) ? undefined : id
+  }
+
+  /** The profile folder of the tab's Claude Code; undefined — the main one. */
+  private configDirOf(tab: TabState): string | undefined {
+    if (tab.server || !tab.accountId) return undefined
+    return this.deps.accounts?.configDir(tab.accountId) ?? undefined
   }
 
   /** The empty chat's list of past conversations opens them here. */
@@ -391,6 +432,56 @@ export class TabController {
     return this.tabs.some((t) => t.id === id) && !this.isServer(id) && !this.replacing.has(id)
   }
 
+  /** Учётки: the tab's account; «Основная» when it has none (a server chat included). */
+  accountOf(id: TabId): string {
+    const tab = this.tabs.find((t) => t.id === id)
+    return tab ? accountOf(tab) : MAIN_ACCOUNT_ID
+  }
+
+  /**
+   * Учётки: the chat goes on under another account. Its process is closed
+   * («Перезапустить сессию»'s way), the conversation's transcript is copied
+   * into the other profile and resumed there under the same id; what was on
+   * the strip goes along. When the transcript cannot be copied the chat starts
+   * a new conversation under the new account, and says so. `auto` — Qclod's
+   * own move at a limit: no person acted, and the caller says what happened.
+   * 'resumed' / 'fresh' — it moved; false — it did not (a server chat, the
+   * same account, one being swapped already, an account that is gone).
+   */
+  async switchAccount(id: TabId, accountId: string, opts: { auto?: boolean } = {}): Promise<'resumed' | 'fresh' | false> {
+    const tab = this.tabs.find((t) => t.id === id)
+    const accounts = this.deps.accounts
+    if (!tab || tab.server || !accounts || this.replacing.has(id)) return false
+    const from = accountOf(tab)
+    if (from === accountId || !accounts.has(accountId)) return false
+    if (!opts.auto) this.deps.autonomy?.personActed?.(id)
+    const unsent = this.deps.manager.get(id)?.sentBeforeInit ?? []
+    let outcome: 'resumed' | 'fresh' = 'resumed'
+    const started = await this.replaceSession(
+      id,
+      (t) => {
+        // Copied once the old process is gone: its transcript is whole by then.
+        const sessionId = t.lastSessionId
+        if (sessionId && !accounts.copyConversation(sessionId, t.cwd, from, accountId)) {
+          delete t.lastSessionId
+          outcome = 'fresh'
+        }
+        if (accountId === MAIN_ACCOUNT_ID) delete t.accountId
+        else t.accountId = accountId
+        this.persist()
+        this.emit()
+        const name = accounts.name(accountId)
+        if (outcome === 'fresh') this.notice(id, ACCOUNT_TEXTS.fresh(name), 'info')
+        else if (!opts.auto) this.notice(id, ACCOUNT_TEXTS.switched(name), 'info')
+      },
+      unsent,
+      false,
+      () => outcome === 'fresh'
+    )
+    // The tab was closed or given a session meanwhile: its account is changed only if prepare ran.
+    return started ? outcome : false
+  }
+
   /**
    * Stage 6: a server chat's session again from its relay — after a new relay,
    * or anything that left the window's ribbon behind the journal. The agent
@@ -493,7 +584,9 @@ export class TabController {
     prepare: (tab: TabState) => void,
     unsent: UserInput[] = [],
     /** Stage 6: a server chat's agent is let go of, and the new session attaches to it. */
-    detach = false
+    detach = false,
+    /** Учётки: asked once the new session is up — a fresh conversation in place of the old one. */
+    clean?: () => boolean
   ): Promise<boolean> {
     const tab = this.tabs.find((t) => t.id === id)
     if (!tab) return false
@@ -532,7 +625,10 @@ export class TabController {
       this.handOver(id, fresh, started ? unsent : [], queued)
       // A resume that died while starting was replaced by a clean session in
       // there (recoverFromDeadSession), which announced that one itself.
-      if (started && fresh && fresh === created) this.deps.autonomy?.sessionUp(id, fresh, carried)
+      if (started && fresh && fresh === created) {
+        if (clean?.() === true) this.deps.autonomy?.sessionUp(id, fresh, carried, true)
+        else this.deps.autonomy?.sessionUp(id, fresh, carried)
+      }
       return started
     } finally {
       this.replacing.delete(id)
@@ -639,7 +735,8 @@ export class TabController {
       tab.cwd,
       this.launchOptions(tab),
       seed ?? undefined,
-      tab.server
+      tab.server,
+      this.configDirOf(tab)
     )
     this.previews.delete(id)
     this.adopt(id, session)
@@ -688,14 +785,18 @@ export class TabController {
 
     // The file is read whole (before the last compaction too, subagent steps
     // included) and found by the tab's folder.
-    const messages = await this.deps.history.transcript(sessionId, tab.cwd)
+    const configDir = this.configDirOf(tab)
+    const messages = configDir
+      ? await this.deps.history.transcript(sessionId, tab.cwd, configDir)
+      : await this.deps.history.transcript(sessionId, tab.cwd)
     // The tab may have moved on while the file was read.
     if (!this.tabs.includes(tab) || tab.lastSessionId !== sessionId || this.deps.manager.get(id)) {
       return null
     }
 
     const seed = seedFromTranscript(messages)
-    if (this.planLimits) seed.collector.setLimits(this.planLimits)
+    const known = this.planLimits.get(accountOf(tab))
+    if (known) seed.collector.setLimits(known)
     this.previews.set(id, seed)
 
     const changes: RibbonChange[] = seed.builder.items.map((item) => ({ kind: 'append', item }))
@@ -798,7 +899,7 @@ export class TabController {
         this.handOver(id, other, unsent, queued)
         return
       }
-      const fresh = this.deps.manager.create(id, tab.cwd, launch, seed)
+      const fresh = this.deps.manager.create(id, tab.cwd, launch, seed, undefined, this.configDirOf(tab))
       this.previews.delete(id)
       this.adopt(id, fresh)
       const said =
@@ -850,7 +951,7 @@ export class TabController {
     session.onPanel((patch, rev) => {
       if (!current()) return
       this.deps.onPanel({ tabId: id, patch, rev })
-      if (patch.limits) this.sharePlanLimits(patch.limits)
+      if (patch.limits) this.sharePlanLimits(id, patch.limits)
     })
     session.onRemote((info) => {
       if (current()) this.patch(id, { remote: info })
@@ -894,10 +995,17 @@ export class TabController {
    * for every tab — including those whose agent has not started and so
    * cannot ask.
    */
-  private sharePlanLimits(limits: PanelData['limits']): void {
+  private sharePlanLimits(from: TabId, limits: PanelData['limits']): void {
     if (!limits.fiveHour && !limits.sevenDay) return
-    this.planLimits = limits
+    const tab = this.tabs.find((t) => t.id === from)
+    // A server chat's limits are its server account's: they say nothing of a local one.
+    if (!tab || tab.server) return
+    const account = accountOf(tab)
+    this.planLimits.set(account, limits)
+    this.deps.accounts?.noteLimits?.(account, limits)
     for (const [tabId, seed] of this.previews) {
+      const other = this.tabs.find((t) => t.id === tabId)
+      if (!other || other.server || accountOf(other) !== account) continue
       const patch = seed.collector.setLimits(limits)
       this.deps.onPanel({ tabId, patch, rev: seed.collector.rev })
     }
@@ -965,7 +1073,8 @@ export class TabController {
         overrides: tab.overrides,
         ...(tab.lastSessionId ? { lastSessionId: tab.lastSessionId } : {}),
         ...(tab.autonomy ? { autonomy: tab.autonomy } : {}),
-        ...(tab.server ? { server: tab.server } : {})
+        ...(tab.server ? { server: tab.server } : {}),
+        ...(tab.accountId ? { accountId: tab.accountId } : {})
       }))
     )
   }

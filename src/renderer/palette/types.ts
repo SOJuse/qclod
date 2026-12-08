@@ -1,5 +1,6 @@
 import type { CommandInfo, HistoryHit, PromptTemplate, ServerView, SessionSummary, TabId } from '../../shared/types'
 import type { AppActionId } from '../app/shortcuts'
+import type { AccountView } from '../../shared/accounts'
 import type { SidebarProject } from '../chat/sidebarModel'
 import type { PaneLayerState } from '../state/useAppStore'
 
@@ -39,6 +40,8 @@ export interface PaletteRunner {
   openLayer(layer: PaneLayerState): void
   /** Reads a project's past conversations again («Повторить» after a failed read). */
   loadHistory(cwd: string, hostId?: string): void
+  /** Учётки: a new chat in the active chat's folder under that account. */
+  newChatWithAccount?(accountId: string): void
 }
 
 /** Why a section shown by itself has no rows yet: still read, or the read failed. */
@@ -63,6 +66,8 @@ export interface PaletteContext {
   serverChat?: boolean
   /** этап 7: the owner's prompt templates. */
   templates?: PromptTemplate[]
+  /** Учётки: the accounts, for «Новый чат с учёткой …». */
+  accounts?: AccountView[]
   /** этап 7: the active chat's input has text («Сохранить черновик как шаблон»). */
   hasDraft?: boolean
   /** этап 7: the latest answer of the search over past conversations, for `query` (folded). */

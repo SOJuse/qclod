@@ -56,6 +56,15 @@
   pointer-events: none;
 }
 
+/* Mac: the traffic lights take the left corner, so the title keeps clear of
+   the mark and «Qclod» beside them, and a long one ends in an ellipsis (a flex
+   box cuts its text without one). */
+[data-platform='darwin'] .title-bar-title {
+  display: block;
+  max-width: min(40%, calc(100% - 2 * 220px));
+  line-height: var(--titlebar-height);
+}
+
 .window-button {
   display: flex;
   align-items: center;

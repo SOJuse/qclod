@@ -68,7 +68,9 @@ export async function barProblems(win: Page): Promise<string[]> {
       for (const el of row.querySelectorAll('*')) {
         const he = el as HTMLElement
         const cs = getComputedStyle(he)
-        if (he.offsetWidth > 0 && he.scrollWidth > he.clientWidth + 1 && cs.textOverflow !== 'ellipsis' && cs.overflow !== 'visible')
+        // A flex box ignores text-overflow for its own text: there the cut has no ellipsis either.
+        const ellipsis = cs.textOverflow === 'ellipsis' && !cs.display.includes('flex')
+        if (he.offsetWidth > 0 && he.scrollWidth > he.clientWidth + 1 && !ellipsis && cs.overflow !== 'visible')
           out.push(`${he.className || he.tagName} clipped in ${row.className}`)
       }
     }

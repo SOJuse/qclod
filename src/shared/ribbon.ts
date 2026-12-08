@@ -15,6 +15,7 @@ import { clipForView, clipText } from './clip'
 import { clip, lines } from './format'
 import { inlineImagesOf } from './attachments'
 import { parseRelayInstruction } from './relayText'
+import { isServiceText, isSlashCommandText } from './serviceText'
 
 /**
  * Turns the SDK's message stream into the ribbon the user reads.
@@ -235,7 +236,14 @@ const INJECTED_TAGS = [
   'local-command-stdout',
   'local-command-stderr',
   'user-prompt-submit-hook',
-  'task-notification'
+  'task-notification',
+  // A `!command` and its output, and the caveat before a local command's
+  // output (claude.exe 2.1.319: the CLI's own list of these tags).
+  'bash-input',
+  'bash-stdout',
+  'bash-stderr',
+  'bash-exit-code',
+  'local-command-caveat'
 ]
 
 const INJECTED = INJECTED_TAGS.map(
@@ -1128,7 +1136,8 @@ export class RibbonBuilder {
     for (const notice of parseTaskNotifications(noticeText)) noticed.push(...this.applyNotice(notice))
     const origin = message['origin']
     if (isObject(origin) && origin['kind'] === 'task-notification') return noticed
-    if (message['isReplay'] === true) {
+    const replay = message['isReplay'] === true
+    if (replay) {
       // The CLI handing back a message it took (--replay-user-messages): one of
       // Qclod's own is on screen already, under the uuid it went with.
       const uuid = str(message['uuid'])
@@ -1141,13 +1150,18 @@ export class RibbonBuilder {
     }
     // Context the harness injected (skill text, reminders): never a bubble.
     if (message['isMeta'] === true || message['is_meta'] === true) return noticed
+    if (message['isVisibleInTranscriptOnly'] === true) return noticed
     // A subagent's prompt was written by the main agent, not the person.
     const fromAgent = str(message['parent_tool_use_id']) !== ''
 
     if (typeof content === 'string') {
-      if (message['isSynthetic'] === true || fromAgent || this.consumeEcho(content)) return noticed
+      if (message['isSynthetic'] === true || fromAgent) return noticed
+      // The CLI's own marker («[Request interrupted by user]»): never the person's.
+      if (isServiceText(content)) return noticed
+      if (this.consumeEcho(content)) return noticed
       const text = userText(content)
-      return text === '' ? noticed : [...noticed, ...this.userOrRelay(text, [], this.messageTime(message))]
+      if (text === '' || isServiceText(text) || (replay && isSlashCommandText(text))) return noticed
+      return [...noticed, ...this.userOrRelay(text, [], this.messageTime(message))]
     }
 
     const blocks = asArray(content).filter(isObject)
@@ -1174,6 +1188,8 @@ export class RibbonBuilder {
       .filter((a): a is Attachment => a !== null)
 
     if (!text && attachments.length === 0) return noticed
+    // The CLI's own marker, or — from elsewhere — a command the CLI ran: no bubble.
+    if (attachments.length === 0 && (isServiceText(text) || (replay && isSlashCommandText(text)))) return noticed
     if (this.consumeEcho(text)) return noticed
     return [...noticed, ...this.userOrRelay(text, attachments, this.messageTime(message))]
   }

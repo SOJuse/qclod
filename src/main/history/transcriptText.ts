@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isServiceText } from '../../shared/serviceText'
 
 /**
  * The texts of a session transcript (`~/.claude/projects/<папка>/<id>.jsonl`),
@@ -72,7 +73,7 @@ function humanText(line: Line): string | null {
     return null
   }
   text = text.trim()
-  if (text === '' || TAGGED.test(text)) return null
+  if (text === '' || TAGGED.test(text) || isServiceText(text)) return null
   return text
 }
 

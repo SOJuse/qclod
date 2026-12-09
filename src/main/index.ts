@@ -518,14 +518,38 @@ if (gotLock) void app.whenReady().then(async () => {
     },
     startLogin: (env, onProgress) => {
       if (__QCLOD_TEST_SEAMS__ && fakeAccounts) {
-        const timer = setTimeout(() => onProgress({ state: 'waitingCode', url: 'https://claude.ai/oauth/fake' }), 20)
-        return {
-          sendCode: () => {
-            fakeLoggedIn.set(env['CLAUDE_CONFIG_DIR'] ?? 'main', true)
-            onProgress({ state: 'done' })
+        // The real ServerLogin reads what Claude Code 2.1.319 prints (an OSC 8
+        // link to claude.com, probed live for hotfix 1.0.5); only the terminal is made up.
+        const key = env['CLAUDE_CONFIG_DIR'] ?? 'main'
+        const login = new ServerLogin({
+          spawnPty: () => {
+            let data: (d: string) => void = () => undefined
+            let exit: (e: { exitCode: number }) => void = () => undefined
+            const link = 'https://claude.com/cai/oauth/authorize?code=true&client_id=fake&state=e2e'
+            setTimeout(() => {
+              data("\u001b[2J\u001b[HOpening browser to sign in…\r\nIf the browser didn't open, visit: ")
+              data(`\u001b[94m\u001b]8;id=1;${link}\u001b\\${link}\u001b[m\u001b]8;;\u001b\\\r\nPaste code here if prompted > `)
+            }, 20)
+            return {
+              onData: (cb) => void (data = cb),
+              onExit: (cb) => void (exit = cb),
+              write: () => {
+                fakeLoggedIn.set(key, true)
+                setTimeout(() => {
+                  data('\r\nLogin successful.\r\n')
+                  exit({ exitCode: 0 })
+                }, 20)
+              },
+              kill: () => undefined
+            }
           },
-          cancel: () => clearTimeout(timer)
-        }
+          onProgress,
+          recheck: async () => ({ loggedIn: fakeLoggedIn.get(key) === true, claudePath: null, claudeVersion: null }),
+          platform: process.platform,
+          userData
+        })
+        login.startCommand('claude', ['auth', 'login'], env)
+        return { sendCode: (code) => login.sendCode(code), cancel: () => login.cancel() }
       }
       const agent = locateAgent(settings.agentPath, process.env)
       const [file, args] = agentCommand(agent, ['auth', 'login'])

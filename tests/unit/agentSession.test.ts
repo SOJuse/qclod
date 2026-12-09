@@ -2952,8 +2952,8 @@ describe('AgentSession: Remote Control', () => {
     const rec = watch(session)
     await session.start()
     await session.setRemote(true)
-    expect(session.remote).toMatchObject({ state: 'off', problem: REMOTE_BLOCK_TEXT.api_key })
-    expect(rec.items.some((i) => i.kind === 'notice' && i.text === REMOTE_BLOCK_TEXT.api_key)).toBe(true)
+    expect(session.remote).toMatchObject({ state: 'off', problem: REMOTE_BLOCK_TEXT.login })
+    expect(rec.items.some((i) => i.kind === 'notice' && i.text === REMOTE_BLOCK_TEXT.login)).toBe(true)
     await session.dispose()
   })
 

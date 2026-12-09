@@ -104,3 +104,21 @@ describe('вход в Claude на сервере', () => {
     expect(t.progress.at(-1)!.error).toBe('Something went wrong')
   })
 })
+
+describe('hotfix 1.0.5: the link from a real `claude auth login`', () => {
+  test('Claude Code 2.1.319 prints a claude.com link inside an OSC 8 hyperlink — it is found', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const output = readFileSync(join(__dirname, '../fixtures/authLoginOutput.txt'), 'utf8')
+    const url = findLoginUrl(output)
+    expect(url).not.toBeNull()
+    expect(new URL(url!).hostname).toBe('claude.com')
+    expect(url).toContain('/cai/oauth/authorize?')
+    expect(url).toContain('code_challenge_method=S256')
+  })
+
+  test('a look-alike host is still refused', () => {
+    expect(findLoginUrl('visit https://claude.com.evil.io/cai/oauth')).toBeNull()
+    expect(findLoginUrl('visit https://notclaude.com/x')).toBeNull()
+  })
+})

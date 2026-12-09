@@ -158,7 +158,8 @@ export function ServerLoginDialog({ server, onClose }: { server: ServerView; onC
     const off = window.qclod.onServerLoginProgress((e) => {
       if (e.hostId !== server.id) return
       const { hostId: _h, ...rest } = e
-      setProgress(rest)
+      // «Готово» is the end: a late «checking» from the same login does not take it back.
+      setProgress((was) => (was?.state === 'done' ? was : rest))
     })
     start()
     return off

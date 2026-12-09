@@ -97,8 +97,10 @@ export function accountsHandlers(deps: AccountsIpcDeps) {
       const key = accountId(id)
       if (key) accounts.cancelLogin(key)
     },
-    logout: async (id: unknown): Promise<AccountsView> => {
+    logout: async (id: unknown, confirmed?: unknown): Promise<AccountsView> => {
       const key = accountId(id)
+      // «Основная» is Claude Code on this computer: logged out only when the person said so (hotfix 1.0.5).
+      if (key === MAIN_ACCOUNT_ID && confirmed !== true) return accounts.view()
       if (key) await accounts.logout(key)
       return accounts.view()
     },
@@ -130,7 +132,7 @@ export function registerAccountsIpc(deps: AccountsIpcDeps): void {
   ipcMain.handle(CHANNELS.accountsLogin, (_e, id: unknown) => h.login(id))
   ipcMain.handle(CHANNELS.accountsLoginCode, (_e, id: unknown, code: unknown) => h.loginCode(id, code))
   ipcMain.handle(CHANNELS.accountsLoginCancel, (_e, id: unknown) => h.loginCancel(id))
-  ipcMain.handle(CHANNELS.accountsLogout, (_e, id: unknown) => h.logout(id))
+  ipcMain.handle(CHANNELS.accountsLogout, (_e, id: unknown, confirmed: unknown) => h.logout(id, confirmed))
   ipcMain.handle(CHANNELS.accountsSetTab, (_e, tabId: unknown, id: unknown) => h.setTab(tabId, id))
   ipcMain.handle(CHANNELS.accountsNewChat, (_e, cwd: unknown, id: unknown) => h.newChat(cwd, id))
 }

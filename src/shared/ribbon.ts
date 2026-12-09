@@ -1215,6 +1215,11 @@ export class RibbonBuilder {
         if (item.state === 'stopped') return []
         return this.patchSubagent(item, { state: 'failed', summary: clip(text, 160) })
       }
+      // A refused question (the person's «Стоп», the SDK giving up) stays the
+      // question it was: its card can still be answered, as a message. Made a
+      // tool error, it was a card with no tool name — and the pane fell over
+      // on it (hotfix 1.0.5: «reading 'startsWith'»).
+      if (item.kind !== 'tool') return []
       const name = item.kind === 'tool' ? item.name : ''
       const target = item.kind === 'tool' ? item.target : ''
       const call = item.kind === 'tool' ? this.callResult(item, result, inlineImagesOf(block['content'])) : {}
@@ -1231,7 +1236,8 @@ export class RibbonBuilder {
         ...(item.parentId ? { parentId: item.parentId } : {})
       }
       this.list[this.list.indexOf(item)] = replacement
-      return [this.update(item.id, { kind: 'toolError', error: text, ...call })]
+      // The patch carries what makes it a tool error whole, not just the kind.
+      return [this.update(item.id, { kind: 'toolError', name, target, error: text, ...call })]
     }
 
     if (item.kind === 'subagent') {

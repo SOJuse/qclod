@@ -1,3 +1,4 @@
+import { repairRibbon } from '../../shared/ribbonRepair'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type {
@@ -173,7 +174,8 @@ export class TabController {
   ribbonOf(id: TabId): RibbonSnapshot {
     const session = this.deps.manager.get(id)
     const todo = session ? session.todo : (this.previews.get(id)?.builder.todo ?? null)
-    return { rev: this.ribbonRevs.get(id) ?? 0, items: this.itemsOf(id), todo }
+    // Hotfix 1.0.5: a broken item is made whole or left out here too, so a chat opens.
+    return { rev: this.ribbonRevs.get(id) ?? 0, items: repairRibbon(this.itemsOf(id)), todo }
   }
 
   /**

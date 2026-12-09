@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  crashReporter,
   dialog,
   globalShortcut,
   ipcMain,
@@ -36,6 +37,7 @@ import { appMenuTemplate } from './menu'
 import { MacUpdateNotifier, parseFakeAvailable } from './update/macNotifier'
 import { loginShellPath, mergePath } from '../core/shellEnv'
 import { ErrorLog, type ErrorEntry } from './system/errorLog'
+import { installIpcWire, startLocalCrashDumps } from './system/ipcWire'
 import { installMainErrorHandlers } from './system/mainErrors'
 import { registerFallbackIpc } from './fallbackIpc'
 import { FALLBACK_PARAM, type FallbackReason } from '../shared/fallbackReason'
@@ -328,6 +330,14 @@ if (userDataOverride && !askpassMode) app.setPath('userData', userDataOverride)
 // thrown before the app is ready is the one nobody would otherwise see.
 const errorLog = new ErrorLog(join(app.getPath('userData'), 'logs'))
 installMainErrorHandlers(process, (e) => errorLog.write(e))
+// Hotfix 1.0.5: whatever main sends the window is plain data (system/ipcWire.ts),
+// and a crash leaves a local dump with the last IPC channel in it — nothing is uploaded.
+if (!askpassMode) {
+  startLocalCrashDumps(crashReporter, app.getPath('crashDumps'), join(app.getPath('userData'), 'logs', 'crash-mark'), (e) =>
+    errorLog.write(e)
+  )
+  installIpcWire({ ipcMain, app, crashReporter, log: (e) => errorLog.write(e) })
+}
 
 // One Qclod per profile (system/singleInstance.ts). A second one only raises the
 // window of the first and quits; it must start nothing, so everything below that

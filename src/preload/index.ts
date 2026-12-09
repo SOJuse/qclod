@@ -412,7 +412,8 @@ const api = {
     login: (id: string): Promise<void> => ipcRenderer.invoke(CHANNELS.accountsLogin, id),
     loginCode: (id: string, code: string): Promise<void> => ipcRenderer.invoke(CHANNELS.accountsLoginCode, id, code),
     loginCancel: (id: string): Promise<void> => ipcRenderer.invoke(CHANNELS.accountsLoginCancel, id),
-    logout: (id: string): Promise<AccountsView> => ipcRenderer.invoke(CHANNELS.accountsLogout, id),
+    logout: (id: string, confirmed?: boolean): Promise<AccountsView> =>
+      ipcRenderer.invoke(CHANNELS.accountsLogout, id, confirmed === true),
     /** The chat goes on under that account; false — it did not move. */
     setTab: (tabId: TabId, id: string): Promise<'resumed' | 'fresh' | false> =>
       ipcRenderer.invoke(CHANNELS.accountsSetTab, tabId, id),

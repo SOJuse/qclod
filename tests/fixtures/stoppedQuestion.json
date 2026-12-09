@@ -1,0 +1,122 @@
+[
+ {
+  "parentUuid": null,
+  "isSidechain": false,
+  "type": "user",
+  "message": {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Use the AskUserQuestion tool right now to ask me: \"Which side?\" with options \"Left\" and \"Right\". Do nothing else."
+    }
+   ]
+  },
+  "uuid": "c40a370e-0f1c-460c-abcd-f1a02ff52dee",
+  "timestamp": "2026-12-09T09:00:00.747Z",
+  "userType": "external",
+  "entrypoint": "sdk-ts",
+  "cwd": "__CWD__",
+  "sessionId": "__SID__",
+  "version": "2.1.319"
+ },
+ {
+  "parentUuid": "c40a370e-0f1c-460c-abcd-f1a02ff52dee",
+  "isSidechain": false,
+  "type": "assistant",
+  "message": {
+   "model": "claude-haiku-5-5",
+   "id": "msg_011Chr7by65RZYrQLYCdKr8u",
+   "type": "message",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_01L7oHpYma43ok3ABjsjTxYd",
+     "name": "AskUserQuestion",
+     "input": {
+      "questions": [
+       {
+        "question": "Which side?",
+        "header": "Side",
+        "multiSelect": false,
+        "options": [
+         {
+          "label": "Left",
+          "description": "Choose Left"
+         },
+         {
+          "label": "Right",
+          "description": "Choose Right"
+         }
+        ]
+       }
+      ]
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ],
+   "container": null,
+   "stop_reason": "tool_use",
+   "stop_sequence": null,
+   "stop_details": null,
+   "input_transformations": [],
+   "diagnostics": null,
+   "context_management": null
+  },
+  "uuid": "90c59560-7a46-46b5-ac7a-c998982b7aa0",
+  "timestamp": "2026-12-09T09:00:04.706Z",
+  "userType": "external",
+  "entrypoint": "sdk-ts",
+  "cwd": "__CWD__",
+  "sessionId": "__SID__",
+  "version": "2.1.319"
+ },
+ {
+  "parentUuid": "90c59560-7a46-46b5-ac7a-c998982b7aa0",
+  "isSidechain": false,
+  "type": "user",
+  "message": {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+     "is_error": true,
+     "tool_use_id": "toolu_01L7oHpYma43ok3ABjsjTxYd"
+    }
+   ]
+  },
+  "uuid": "d53efbd1-8198-4a99-8dad-ed261bdf27a0",
+  "timestamp": "2026-12-09T09:00:06.255Z",
+  "userType": "external",
+  "entrypoint": "sdk-ts",
+  "cwd": "__CWD__",
+  "sessionId": "__SID__",
+  "version": "2.1.319",
+  "toolUseResult": "User rejected tool use"
+ },
+ {
+  "parentUuid": "d53efbd1-8198-4a99-8dad-ed261bdf27a0",
+  "isSidechain": false,
+  "type": "user",
+  "message": {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "[Request interrupted by user for tool use]"
+    }
+   ]
+  },
+  "uuid": "e233e3c0-7110-4101-8daa-d89fb2930264",
+  "timestamp": "2026-12-09T09:00:06.259Z",
+  "userType": "external",
+  "entrypoint": "sdk-ts",
+  "cwd": "__CWD__",
+  "sessionId": "__SID__",
+  "version": "2.1.319"
+ }
+]

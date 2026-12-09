@@ -17,6 +17,8 @@ export const REMOTE_BLOCK_TEXT: Record<RemoteBlock, string> = {
   cli: 'Ваш Claude Code не предлагает Remote Control. Обновите его командой claude update; если не поможет — возможно, Remote Control отключён в вашей организации.',
   api_key:
     'Remote Control работает только при входе через подписку claude.ai (Pro, Max, Team или Enterprise). Сейчас Claude Code вошёл по API-ключу. Войдите через claude.ai командой /login и перезапустите вкладку.',
+  login:
+    'Remote Control работает только при входе через подписку claude.ai, а Claude Code в этом чате сейчас не вошёл. Войдите (Настройки → Учётки → «Войти» у учётки этого чата или claude auth login в терминале) и перезапустите вкладку.',
   provider:
     'Remote Control работает только с подпиской claude.ai, а этот Claude Code подключён через Bedrock, Vertex или другой сервис.'
 }
@@ -50,8 +52,14 @@ export function availabilityFrom(hasMethod: boolean, init: unknown): RemoteAvail
     if (account.apiProvider && account.apiProvider !== 'firstParty') {
       return { available: false, reason: 'provider' }
     }
-    if (account.apiKeySource && !account.subscriptionType) {
-      return { available: false, reason: 'api_key' }
+    if (account.subscriptionType) return { available: true }
+    // 'none' and 'oauth' are no API key (hotfix 1.0.5: a chat that was not
+    // logged in at all read as «вошёл по API-ключу»).
+    const key = typeof account.apiKeySource === 'string' ? account.apiKeySource : ''
+    if (key !== '' && key !== 'none' && key !== 'oauth') return { available: false, reason: 'api_key' }
+    // Claude Code 2.1.319 not logged in: `{ tokenSource: 'none', apiProvider: 'firstParty' }`.
+    if (account.tokenSource === 'none' || (!account.email && (key === '' || key === 'none'))) {
+      return { available: false, reason: 'login' }
     }
   }
   return { available: true }
@@ -98,8 +106,9 @@ export function remoteFromMessage(message: unknown, current: RemoteInfo): Remote
 
 export function explainRemoteError(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err)
-  if (/api.?key|subscription|claude\.ai account|log ?in|oauth|not logged/i.test(message)) {
-    return REMOTE_BLOCK_TEXT.api_key
-  }
+  // An API key is named as one; anything else about logging in is no login at all
+  // («requires a claude.ai subscription. Run `claude auth login`» — a chat that is not signed in).
+  if (/api.?key/i.test(message)) return REMOTE_BLOCK_TEXT.api_key
+  if (/subscription|claude.ai account|log ?in|oauth|not logged/i.test(message)) return REMOTE_BLOCK_TEXT.login
   return `Не удалось включить Remote Control: ${message}`
 }

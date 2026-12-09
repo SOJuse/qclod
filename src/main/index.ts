@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  crashReporter,
   dialog,
   globalShortcut,
   ipcMain,
@@ -36,6 +37,7 @@ import { appMenuTemplate } from './menu'
 import { MacUpdateNotifier, parseFakeAvailable } from './update/macNotifier'
 import { loginShellPath, mergePath } from '../core/shellEnv'
 import { ErrorLog, type ErrorEntry } from './system/errorLog'
+import { installIpcWire, startLocalCrashDumps } from './system/ipcWire'
 import { installMainErrorHandlers } from './system/mainErrors'
 import { registerFallbackIpc } from './fallbackIpc'
 import { FALLBACK_PARAM, type FallbackReason } from '../shared/fallbackReason'
@@ -328,6 +330,14 @@ if (userDataOverride && !askpassMode) app.setPath('userData', userDataOverride)
 // thrown before the app is ready is the one nobody would otherwise see.
 const errorLog = new ErrorLog(join(app.getPath('userData'), 'logs'))
 installMainErrorHandlers(process, (e) => errorLog.write(e))
+// Hotfix 1.0.5: whatever main sends the window is plain data (system/ipcWire.ts),
+// and a crash leaves a local dump with the last IPC channel in it — nothing is uploaded.
+if (!askpassMode) {
+  startLocalCrashDumps(crashReporter, app.getPath('crashDumps'), join(app.getPath('userData'), 'logs', 'crash-mark'), (e) =>
+    errorLog.write(e)
+  )
+  installIpcWire({ ipcMain, app, crashReporter, log: (e) => errorLog.write(e) })
+}
 
 // One Qclod per profile (system/singleInstance.ts). A second one only raises the
 // window of the first and quits; it must start nothing, so everything below that
@@ -518,14 +528,38 @@ if (gotLock) void app.whenReady().then(async () => {
     },
     startLogin: (env, onProgress) => {
       if (__QCLOD_TEST_SEAMS__ && fakeAccounts) {
-        const timer = setTimeout(() => onProgress({ state: 'waitingCode', url: 'https://claude.ai/oauth/fake' }), 20)
-        return {
-          sendCode: () => {
-            fakeLoggedIn.set(env['CLAUDE_CONFIG_DIR'] ?? 'main', true)
-            onProgress({ state: 'done' })
+        // The real ServerLogin reads what Claude Code 2.1.319 prints (an OSC 8
+        // link to claude.com, probed live for hotfix 1.0.5); only the terminal is made up.
+        const key = env['CLAUDE_CONFIG_DIR'] ?? 'main'
+        const login = new ServerLogin({
+          spawnPty: () => {
+            let data: (d: string) => void = () => undefined
+            let exit: (e: { exitCode: number }) => void = () => undefined
+            const link = 'https://claude.com/cai/oauth/authorize?code=true&client_id=fake&state=e2e'
+            setTimeout(() => {
+              data("\u001b[2J\u001b[HOpening browser to sign in…\r\nIf the browser didn't open, visit: ")
+              data(`\u001b[94m\u001b]8;id=1;${link}\u001b\\${link}\u001b[m\u001b]8;;\u001b\\\r\nPaste code here if prompted > `)
+            }, 20)
+            return {
+              onData: (cb) => void (data = cb),
+              onExit: (cb) => void (exit = cb),
+              write: () => {
+                fakeLoggedIn.set(key, true)
+                setTimeout(() => {
+                  data('\r\nLogin successful.\r\n')
+                  exit({ exitCode: 0 })
+                }, 20)
+              },
+              kill: () => undefined
+            }
           },
-          cancel: () => clearTimeout(timer)
-        }
+          onProgress,
+          recheck: async () => ({ loggedIn: fakeLoggedIn.get(key) === true, claudePath: null, claudeVersion: null }),
+          platform: process.platform,
+          userData
+        })
+        login.startCommand('claude', ['auth', 'login'], env)
+        return { sendCode: (code) => login.sendCode(code), cancel: () => login.cancel() }
       }
       const agent = locateAgent(settings.agentPath, process.env)
       const [file, args] = agentCommand(agent, ['auth', 'login'])

@@ -30,7 +30,7 @@ export function toolCategory(name: string): ToolCategory {
 
 /** `mcp__srv__a__b` → `{ server: 'srv', tool: 'a__b' }`; null for a non-MCP name. */
 export function mcpParts(name: string): { server: string; tool: string } | null {
-  if (!name.startsWith('mcp__')) return null
+  if (typeof name !== 'string' || !name.startsWith('mcp__')) return null
   const rest = name.slice(5)
   const i = rest.indexOf('__')
   return i > 0 && i < rest.length - 2 ? { server: rest.slice(0, i), tool: rest.slice(i + 2) } : null

@@ -294,7 +294,9 @@ function mcpView(item: ToolCardItem, input: Obj): ToolView {
 }
 
 /** The opened card of a tool call. */
-export function toolView(item: ToolCardItem): ToolView {
+export function toolView(card: ToolCardItem): ToolView {
+  // A card patched from another kind may come without a name: it reads as no tool, not as a crash.
+  const item: ToolCardItem = typeof card.name === 'string' ? card : { ...card, name: '' }
   const input = item.input ?? {}
   const output = item.output
   const failed = item.kind === 'toolError'

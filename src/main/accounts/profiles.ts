@@ -30,7 +30,10 @@ export function profileEnv(
   configDir: string | null | undefined
 ): Record<string, string | undefined> | undefined {
   if (!configDir) return base
-  return { ...(base ?? process.env), CLAUDE_CONFIG_DIR: configDir }
+  // The keychain entry (macOS) follows CLAUDE_CONFIG_DIR unless this says otherwise:
+  // a stray override would send the profile to another account's login.
+  const { CLAUDE_SECURESTORAGE_CONFIG_DIR: _ignored, ...rest } = base ?? process.env
+  return { ...rest, CLAUDE_CONFIG_DIR: configDir }
 }
 
 export type CopyResult = { ok: true; path: string } | { ok: false; reason: string }
@@ -83,7 +86,11 @@ export function createProfile(
   for (const name of ['settings.json', 'CLAUDE.md']) {
     const from = join(starter.mainDir, name)
     try {
-      if (existsSync(from) && statSync(from).isFile()) cpSync(from, join(dir, name))
+      if (!existsSync(from) || !statSync(from).isFile()) continue
+      if (name === 'settings.json') {
+        const own = profileSettings(readFileSync(from, 'utf8'))
+        if (own !== null) writeFileSync(join(dir, name), own, 'utf8')
+      } else cpSync(from, join(dir, name))
     } catch {
       // One file that would not copy costs that file, not the account.
     }
@@ -97,6 +104,46 @@ export function createProfile(
     }
   }
 }
+
+/**
+ * The owner's settings.json for a new profile — without what decides how
+ * Claude Code logs in (hotfix 1.0.5): an apiKeyHelper or a key in `env` would
+ * make the account's chats run on the owner's API key instead of the
+ * account's own claude.ai login, and a CLAUDE_CONFIG_DIR would point it away
+ * from its folder. Null when the file is not JSON: nothing is copied then.
+ */
+export function profileSettings(text: string): string | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+  const settings = { ...(parsed as Record<string, unknown>) }
+  let changed = 'apiKeyHelper' in settings
+  delete settings['apiKeyHelper']
+  const env = settings['env']
+  if (typeof env === 'object' && env !== null && !Array.isArray(env)) {
+    const kept = { ...(env as Record<string, unknown>) }
+    for (const key of LOGIN_ENV) {
+      if (key in kept) changed = true
+      delete kept[key]
+    }
+    settings['env'] = kept
+  }
+  // Nothing to take out: the owner's file as it is.
+  return changed ? JSON.stringify(settings, null, 2) : text
+}
+
+/** The variables that choose Claude Code's login or its folder. */
+export const LOGIN_ENV = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CONFIG_DIR',
+  'CLAUDE_SECURESTORAGE_CONFIG_DIR'
+] as const
 
 /** The user-scope MCP servers of a `.claude.json`; null when there are none or it cannot be read. */
 function readMcpServers(file: string): Record<string, unknown> | null {

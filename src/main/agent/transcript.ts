@@ -269,6 +269,50 @@ function agentIds(lines: Line[], subagentsDir: string): Map<string, string> {
 const MAX_AGENT_DEPTH = 3
 
 /**
+ * How much of the subagents' own files a reopened chat reads.
+ *
+ * Mac 1.0.4–1.0.5: a long chat had 952 agent files, 4 ГБ; reading every one
+ * filled main's heap (V8 caps it near 4 ГБ) and the whole app died on start,
+ * every start, since the chat was the active one. Now an agent file past
+ * `subagentFileBytes` is not opened, and all of them together stop at
+ * `subagentBytes`, the newest agents first: those are the ones a person comes
+ * back for. An agent left out loses only its inner steps; its call and its
+ * answer are lines of the chat itself and stay.
+ */
+export interface SubagentBudget {
+  /** All subagent files read for one chat, together, in bytes. */
+  subagentBytes: number
+  /** One subagent file larger than this is not read at all. */
+  subagentFileBytes: number
+}
+
+export const SUBAGENT_BUDGET: SubagentBudget = {
+  subagentBytes: 32 * 1024 * 1024,
+  subagentFileBytes: 8 * 1024 * 1024
+}
+
+/** What is left of a budget while one chat is read. */
+interface Allowance {
+  left: number
+  fileBytes: number
+}
+
+/** Takes the file's size from the allowance; false when it does not fit. */
+function take(allowance: Allowance, file: string): boolean {
+  let size: number
+  try {
+    const stat = statSync(file)
+    if (!stat.isFile()) return false
+    size = stat.size
+  } catch {
+    return false
+  }
+  if (size > allowance.fileBytes || size > allowance.left) return false
+  allowance.left -= size
+  return true
+}
+
+/**
  * One subagent's steps, each tagged with the call that started it. Agents it
  * started itself are opened right after their call, tagged with their own
  * call's id (the live stream does the same, probe 05b scenario 4). `path` is
@@ -278,12 +322,13 @@ async function subagentSteps(
   subagentsDir: string,
   agentId: string,
   toolUseId: string,
+  allowance: Allowance,
   path: readonly string[] = []
 ): Promise<Line[]> {
   // Either slash: a backslash in the id would lead the read out of subagents/.
   if (/[\\/]/.test(agentId) || path.includes(agentId)) return []
   const file = join(subagentsDir, `agent-${agentId}.jsonl`)
-  if (!isFile(file)) return []
+  if (!take(allowance, file)) return []
   try {
     const lines = (await readLines(file)).map(asMainLine)
     const chain = chainOf(lines)
@@ -299,7 +344,7 @@ async function subagentSteps(
       if (message) steps.push({ ...message, parent_tool_use_id: toolUseId })
       for (const callId of agentCalls(line)) {
         const nested = nestedIds.get(callId)
-        if (nested) steps.push(...(await subagentSteps(subagentsDir, nested, callId, [...path, agentId])))
+        if (nested) steps.push(...(await subagentSteps(subagentsDir, nested, callId, allowance, [...path, agentId])))
       }
     }
     return steps
@@ -320,12 +365,25 @@ function asMainLine(line: Line): Line {
  * The session file as SDK stream messages, in conversation order, each
  * subagent's steps placed right after the call that started it.
  */
-export async function readTranscript(path: string): Promise<unknown[]> {
+export async function readTranscript(path: string, budget: SubagentBudget = SUBAGENT_BUDGET): Promise<unknown[]> {
   const lines = await readLines(path)
   const chain = chainOf(lines)
   const subagentsDir = join(dirname(path), basename(path, '.jsonl'), 'subagents')
   const hasAgents = chain.some((line) => agentCalls(line).length > 0)
   const ids = hasAgents ? agentIds(lines, subagentsDir) : new Map<string, string>()
+
+  // Agents are read newest first, so the budget goes to the end of the chat;
+  // their steps are then placed in conversation order.
+  const allowance: Allowance = { left: budget.subagentBytes, fileBytes: budget.subagentFileBytes }
+  const steps = new Map<string, Line[]>()
+  for (let i = chain.length - 1; i >= 0; i--) {
+    for (const toolUseId of agentCalls(chain[i]!).reverse()) {
+      const agentId = ids.get(toolUseId)
+      if (agentId && !steps.has(toolUseId)) {
+        steps.set(toolUseId, await subagentSteps(subagentsDir, agentId, toolUseId, allowance))
+      }
+    }
+  }
 
   const messages: unknown[] = []
   for (const [index, line] of chain.entries()) {
@@ -333,8 +391,8 @@ export async function readTranscript(path: string): Promise<unknown[]> {
     const message = toMessage(line)
     if (message) messages.push(message)
     for (const toolUseId of agentCalls(line)) {
-      const agentId = ids.get(toolUseId)
-      if (agentId) messages.push(...(await subagentSteps(subagentsDir, agentId, toolUseId)))
+      const agentSteps = steps.get(toolUseId)
+      if (agentSteps) messages.push(...agentSteps)
     }
   }
   return messages

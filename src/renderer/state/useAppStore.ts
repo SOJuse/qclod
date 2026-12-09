@@ -4,6 +4,7 @@ import { UI_KEY, loadUi, serializeUi } from './uiPersist'
 import { startHeldDrafts } from './heldDrafts'
 import { MAX_PANES, nextPanes, type ProjectHistory } from '../chat/sidebarModel'
 import { projectKey } from '../../shared/projects'
+import { repairRibbon, repairRibbonItem } from '../../shared/ribbonRepair'
 import { DEFAULT_LAYOUT, NO_AUTONOMY, type LayoutState } from '../../shared/types'
 import type { PanelOverride } from '../app/panelVisibility'
 import type {
@@ -336,13 +337,16 @@ export function reduceRibbon(
       // A second safety net behind the revisions: the same item twice is
       // the newer copy of it, never a second bubble.
       const at = positionOf(change.item.id)
-      if (at === -1) positions!.set(change.item.id, next.push(change.item) - 1)
-      else next[at] = change.item
+      const item = repairRibbonItem(change.item)
+      if (!item) continue
+      if (at === -1) positions!.set(item.id, next.push(item) - 1)
+      else next[at] = item
     } else if (change.kind === 'update') {
       const at = next.findIndex((item) => item.id === change.id)
       if (at === -1) continue
       ensureCopy()
-      next[at] = { ...next[at], ...change.patch } as RibbonItem
+      // Made whole again: a patch that changes the kind must not leave a card without its text.
+      next[at] = repairRibbonItem({ ...next[at], ...change.patch }) ?? next[at]!
     } else {
       todo = change.items
     }
@@ -510,7 +514,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const paths = withoutMissing(known)
       return {
         ...(paths !== known && paths ? { pathsByTab: { ...state.pathsByTab, [id]: paths } } : {}),
-        ribbonByTab: { ...state.ribbonByTab, [id]: snapshot.items },
+        ribbonByTab: { ...state.ribbonByTab, [id]: repairRibbon(snapshot.items) },
         ribbonRevByTab: { ...state.ribbonRevByTab, [id]: snapshot.rev },
         ...(snapshot.todo ? { todoByTab: { ...state.todoByTab, [id]: snapshot.todo } } : {})
       }

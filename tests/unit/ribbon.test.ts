@@ -1793,3 +1793,24 @@ describe('RibbonBuilder: этап 4 — переписка с сабагенто
     expect(only(b.items, 'user').at(-1)!.relay).toBeUndefined()
   })
 })
+
+describe('hotfix 1.0.5: a refused question stays a question', () => {
+  test('an errored result on a question card leaves it open, never a nameless tool error', () => {
+    const b = new RibbonBuilder()
+    const input = { questions: [{ question: 'Где?', header: 'Вопрос', options: [{ label: 'Слева' }], multiSelect: false }] }
+    b.apply(assistant([{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input }]))
+    const changes = b.apply(toolResult('q1', 'Отклонено в Qclod', true))
+    expect(changes).toEqual([])
+    const [card] = only(b.items, 'question')
+    expect(card?.answers).toBeNull()
+    expect(only(b.items, 'toolError')).toHaveLength(0)
+  })
+
+  test('a tool error patch carries the name and target', () => {
+    const b = new RibbonBuilder()
+    b.apply(assistant([{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }]))
+    const changes = b.apply(toolResult('t1', 'boom', true))
+    const patch = changes.find((c) => c.kind === 'update')
+    expect(patch && patch.kind === 'update' ? patch.patch : {}).toMatchObject({ kind: 'toolError', name: 'Bash' })
+  })
+})

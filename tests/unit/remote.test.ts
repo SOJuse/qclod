@@ -67,6 +67,20 @@ describe('availabilityFrom', () => {
       available: false,
       reason: 'provider'
     }))
+  test('hotfix 1.0.5: не вошёл (живой init 2.1.319) → login, а не «по API-ключу»', () => {
+    expect(availabilityFrom(true, { account: { tokenSource: 'none', apiProvider: 'firstParty' } })).toEqual({
+      available: false,
+      reason: 'login'
+    })
+    expect(availabilityFrom(true, { account: { apiKeySource: 'none' } })).toEqual({ available: false, reason: 'login' })
+  })
+  test('hotfix 1.0.5: вход по подписке (живой init) → доступно', () =>
+    expect(
+      availabilityFrom(true, {
+        account: { email: 'a@b', subscriptionType: 'Claude Ultra', apiProvider: 'firstParty' },
+        remote_control_available: true
+      })
+    ).toEqual({ available: true }))
   test('подписка или старый CLI без поля → доступно', () => {
     expect(
       availabilityFrom(true, { account: { subscriptionType: 'max' }, remote_control_available: true })
@@ -83,6 +97,9 @@ describe('safeRemoteUrl и explainRemoteError', () => {
   })
   test('ошибка входа — про подписку простыми словами', () => {
     expect(explainRemoteError(new Error('Remote Control requires a claude.ai subscription'))).toBe(
+      REMOTE_BLOCK_TEXT.login
+    )
+    expect(explainRemoteError(new Error('Remote Control is not available with an API key'))).toBe(
       REMOTE_BLOCK_TEXT.api_key
     )
     expect(explainRemoteError(new Error('boom'))).toBe('Не удалось включить Remote Control: boom')

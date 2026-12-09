@@ -46,6 +46,8 @@ function AccountCard({
   onLogin: () => void
 }): JSX.Element {
   const [removing, setRemoving] = useState(false)
+  // «Основная» is Claude Code itself on this computer: its «Выйти» is asked about first (hotfix 1.0.5).
+  const [loggingOut, setLoggingOut] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const now = Date.now()
   const limited = limitedLine(account.limitedUntil, now)
@@ -91,7 +93,27 @@ function AccountCard({
           {error}
         </p>
       )}
-      {removing ? (
+      {loggingOut ? (
+        <div className="server-actions" role="group" aria-label="Выход из основной учётки">
+          <span className="field-hint" data-testid="account-logout-question">
+            Это выйдет из Claude Code на этом компьютере — и в терминале тоже. Выйти?
+          </span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLoggingOut(false)}>
+            Отмена
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            data-testid="account-logout-confirm"
+            onClick={() => {
+              setLoggingOut(false)
+              void accountActions.logout(account.id, true).catch(fail)
+            }}
+          >
+            Выйти
+          </button>
+        </div>
+      ) : removing ? (
         <div className="server-actions" role="group" aria-label="Удаление учётки">
           <span className="field-hint" data-testid="account-remove-question">
             {removeAccountQuestion(account, openChats)}
@@ -118,7 +140,7 @@ function AccountCard({
               type="button"
               className="btn btn-sm"
               data-testid="account-logout"
-              onClick={() => void accountActions.logout(account.id).catch(fail)}
+              onClick={() => (account.main ? setLoggingOut(true) : void accountActions.logout(account.id).catch(fail))}
             >
               Выйти
             </button>
@@ -149,7 +171,8 @@ export function AccountLoginDialog({ account, onClose }: { account: AccountView;
     const off = window.qclod.accounts.onLoginProgress((e: AccountLoginProgress) => {
       if (e.accountId !== account.id) return
       const { accountId: _a, ...rest } = e
-      setProgress(rest)
+      // «Готово» is the end: a late «checking» from the same login does not take it back.
+      setProgress((was) => (was?.state === 'done' ? was : rest))
     })
     start()
     return () => {

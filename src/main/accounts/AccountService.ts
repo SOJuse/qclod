@@ -1,6 +1,7 @@
 // Учётки: список профилей Claude Code, их вход и лимиты — для окна и для чатов.
 import { randomBytes } from 'node:crypto'
 import { rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import {
   MAIN_ACCOUNT_ID,
   type AccountLoginProgress,
@@ -184,7 +185,8 @@ export class AccountService {
     this.status.delete(id)
     this.limits.delete(id)
     this.save()
-    if (dir) {
+    // Only a profile's own folder ever goes — never the main one, whatever it is (hotfix 1.0.5).
+    if (dir && dir !== this.deps.mainDir() && dirname(dir) === join(this.deps.userData, 'accounts')) {
       try {
         ;(this.deps.removeDir ?? ((d: string) => rmSync(d, { recursive: true, force: true })))(dir)
       } catch {

@@ -325,3 +325,26 @@ describe('tabs.json', () => {
     expect(loaded.map((t) => t.accountId)).toEqual(['acc-1', undefined, undefined, undefined])
   })
 })
+
+describe('hotfix 1.0.5: a new profile never takes the owner\'s login', () => {
+  test('profileSettings drops apiKeyHelper and the login variables, keeps the rest', async () => {
+    const { profileSettings } = await import('../../src/main/accounts/profiles')
+    const out = profileSettings(
+      JSON.stringify({
+        model: 'opus',
+        apiKeyHelper: 'echo sk',
+        env: { ANTHROPIC_API_KEY: 'sk', CLAUDE_CONFIG_DIR: '/x', FOO: '1' }
+      })
+    )
+    expect(JSON.parse(out!)).toEqual({ model: 'opus', env: { FOO: '1' } })
+    expect(profileSettings('{"model":"opus"}')).toBe('{"model":"opus"}')
+    expect(profileSettings('not json')).toBeNull()
+  })
+
+  test('the main profile runs without CLAUDE_CONFIG_DIR; a profile without a secure-storage override', async () => {
+    const { profileEnv } = await import('../../src/main/accounts/profiles')
+    const base = { PATH: '/bin', CLAUDE_SECURESTORAGE_CONFIG_DIR: '/elsewhere' }
+    expect(profileEnv(base, null)).toBe(base)
+    expect(profileEnv(base, '/u/accounts/a')).toEqual({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/u/accounts/a' })
+  })
+})

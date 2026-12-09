@@ -17,7 +17,14 @@ function plain(output: string): string {
   return output.replace(ANSI, '').replace(/\r/g, '')
 }
 
-/** The first https link to claude.ai or anthropic.com, after the terminal's escapes are gone. */
+const LOGIN_HOSTS = ['claude.ai', 'claude.com', 'anthropic.com']
+
+/**
+ * The first https link to Claude's sign-in, after the terminal's escapes are gone.
+ * Claude Code 2.1.3xx prints `https://claude.com/cai/oauth/authorize?…` (hotfix
+ * 1.0.5: only claude.ai was taken, so «Открыть ссылку» never lit up); older
+ * ones print claude.ai, the Console anthropic.com.
+ */
 export function findLoginUrl(output: string): string | null {
   const text = plain(output)
   for (const m of text.matchAll(/https:\/\/[^\s"'<>]+/g)) {
@@ -29,7 +36,7 @@ export function findLoginUrl(output: string): string | null {
     }
     const host = url.hostname
     if (url.protocol !== 'https:') continue
-    if (host === 'claude.ai' || host.endsWith('.claude.ai') || host === 'anthropic.com' || host.endsWith('.anthropic.com')) {
+    if (LOGIN_HOSTS.some((h) => host === h || host.endsWith('.' + h))) {
       return url.toString()
     }
   }
@@ -219,7 +226,20 @@ export class ServerLogin {
   }
 
   private async check(why?: string): Promise<void> {
-    if (this.finished) return
+    // One check at a time: «Login successful» and the CLI's exit come together,
+    // and the second must not say «checking» after the first said «done».
+    if (this.finished || this.checking) return
+    this.checking = true
+    try {
+      await this.checkOnce(why)
+    } finally {
+      this.checking = false
+    }
+  }
+
+  private checking = false
+
+  private async checkOnce(why?: string): Promise<void> {
     this.deps.onProgress({ state: 'checking', ...(this.url ? { url: this.url } : {}) })
     let auth: ServerAuth | null = null
     try {

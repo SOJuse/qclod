@@ -6,7 +6,8 @@ import {
   claudeConfigDir,
   findTranscript,
   loadTranscript,
-  readTranscript
+  readTranscript,
+  SUBAGENT_BUDGET
 } from '../../src/main/agent/transcript'
 import { RibbonBuilder } from '../../src/shared/ribbon'
 import { encodeProjectDir, resumedSession, writeTranscript } from '../fixtures/transcript.mjs'
@@ -494,6 +495,81 @@ describe('transcript: время и вложенные агенты (этап 4)
     writeFileSync(evil, JSON.stringify(say('e1', null, 'чужой файл', 9, 'user')) + '\n')
     const messages = (await readTranscript(path)) as Message[]
     expect(messages.some((m) => text(m) === 'чужой файл')).toBe(false)
+  })
+
+  // Mac 1.0.4–1.0.5: a chat with 3 ГБ of subagent files filled main's heap and
+  // took the whole app down on every start. Their steps are read within a budget,
+  // the newest first; the calls and their results stay either way.
+  describe('бюджет чтения субагентов', () => {
+    const padded = (agentId: string, label: string, bytes: number): Message[] => [
+      { ...say(`${agentId}-1`, null, `${label}: промпт`, 20, 'user'), isSidechain: true, agentId },
+      { ...say(`${agentId}-2`, `${agentId}-1`, `${label}: итог ${'x'.repeat(bytes)}`, 21), isSidechain: true, agentId }
+    ]
+    function three(sizes: [number, number, number]): string {
+      const configDir = tempDir()
+      const main = [
+        say('m1', null, 'начали', 1, 'user'),
+        call('m2', 'm1', 'toolu_old', 2),
+        reply('m3', 'm2', 'toolu_old', 'old', 3),
+        call('m4', 'm3', 'toolu_mid', 4),
+        reply('m5', 'm4', 'toolu_mid', 'mid', 5),
+        call('m6', 'm5', 'toolu_new', 6),
+        reply('m7', 'm6', 'toolu_new', 'new', 7),
+        say('m8', 'm7', 'готово', 8)
+      ]
+      const meta = (toolUseId: string): Message => ({ agentType: 'general-purpose', toolUseId })
+      return writeTranscript(configDir, cwd, sessionId, main, {
+        old: { meta: meta('toolu_old'), lines: padded('old', 'старый', sizes[0]) },
+        mid: { meta: meta('toolu_mid'), lines: padded('mid', 'средний', sizes[1]) },
+        new: { meta: meta('toolu_new'), lines: padded('new', 'новый', sizes[2]) }
+      })
+    }
+    const shown = (messages: Message[], label: string): boolean =>
+      messages.some((m) => text(m) === `${label}: промпт`)
+
+    test('сверх общего бюджета читаются самые новые агенты, старые — нет', async () => {
+      const messages = (await readTranscript(three([5000, 5000, 5000]), {
+        subagentBytes: 12_000,
+        subagentFileBytes: 1_000_000
+      })) as Message[]
+      expect(shown(messages, 'новый')).toBe(true)
+      expect(shown(messages, 'средний')).toBe(true)
+      expect(shown(messages, 'старый')).toBe(false)
+      // The conversation itself is whole: every call and its result.
+      expect(messages.filter((m) => toolUses(m).length > 0)).toHaveLength(3)
+      expect(messages.map(text)).toContain('готово')
+    })
+
+    test('файл агента больше своего предела пропускается, остальные читаются', async () => {
+      const messages = (await readTranscript(three([100, 50_000, 100]), {
+        subagentBytes: 1_000_000,
+        subagentFileBytes: 10_000
+      })) as Message[]
+      expect(shown(messages, 'средний')).toBe(false)
+      expect(shown(messages, 'старый')).toBe(true)
+      expect(shown(messages, 'новый')).toBe(true)
+    })
+
+    test('вложенные агенты тратят тот же бюджет', async () => {
+      const path = nested()
+      const all = (await readTranscript(path)) as Message[]
+      expect(all.some((m) => text(m) === 'внутренний: промпт')).toBe(true)
+      const outerSize = statSync(
+        join(path.slice(0, -'.jsonl'.length), 'subagents', 'agent-aaa.jsonl')
+      ).size
+      const messages = (await readTranscript(path, {
+        subagentBytes: outerSize,
+        subagentFileBytes: 1_000_000
+      })) as Message[]
+      expect(messages.some((m) => text(m) === 'внешний: промпт')).toBe(true)
+      expect(messages.some((m) => text(m) === 'внутренний: промпт')).toBe(false)
+    })
+
+    test('по умолчанию бюджет задан и не безграничен', () => {
+      expect(SUBAGENT_BUDGET.subagentBytes).toBeGreaterThan(0)
+      expect(SUBAGENT_BUDGET.subagentBytes).toBeLessThanOrEqual(256 * 1024 * 1024)
+      expect(SUBAGENT_BUDGET.subagentFileBytes).toBeLessThanOrEqual(SUBAGENT_BUDGET.subagentBytes)
+    })
   })
 
   test('цикл agentId не зацикливает чтение', async () => {

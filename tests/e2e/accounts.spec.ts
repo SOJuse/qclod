@@ -58,6 +58,16 @@ test('учётка из настроек: вход, смена у чата — �
     await card.locator('[data-testid="account-login"]').click()
     await expect(win.locator('[data-testid="server-login-dialog"]')).toContainText('учётка «Работа»')
     await expect(win.locator('[data-testid="server-login-open"]')).toBeEnabled()
+    // Hotfix 1.0.5: the link is Claude Code 2.1.319's own (claude.com), and the button opens it.
+    await app.evaluate(({ shell }) => {
+      const g = globalThis as { __opened?: string[] }
+      g.__opened = []
+      shell.openExternal = async (url: string) => void g.__opened!.push(url)
+    })
+    await win.locator('[data-testid="server-login-open"]').click()
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as { __opened?: string[] }).__opened ?? []))
+      .toEqual([expect.stringContaining('https://claude.com/cai/oauth/authorize?')])
     await win.locator('[data-testid="server-login-code"]').fill('code-123')
     await win.locator('[data-testid="server-login-code"]').press('Enter')
     await expect(win.locator('[data-testid="server-login-done"]')).toBeVisible()
@@ -138,6 +148,32 @@ test('лимит основной учётки с «переключаться �
   } finally {
     await app.close()
     rmSync(userData, { recursive: true, force: true })
+    rmSync(claude, { recursive: true, force: true })
+  }
+})
+
+test('hotfix 1.0.5: «Выйти» у «Основной» сначала спрашивает — это выход из Claude Code на компьютере', async () => {
+  const claude = claudeDir()
+  const { app, win } = await launchQclod({ script: { steps: [] }, env: { CLAUDE_CONFIG_DIR: claude } })
+  try {
+    await win.locator('[data-testid="open-settings"]').click()
+    await win.locator('[data-testid="settings-nav-accounts"]').click()
+    const main = win.locator('[data-testid="account-card"]').first()
+    await expect(main).toContainText('@test', { timeout: 15000 })
+    await main.locator('[data-testid="account-logout"]').click()
+    await expect(main.locator('[data-testid="account-logout-question"]')).toContainText(
+      'Это выйдет из Claude Code на этом компьютере'
+    )
+    await main.getByRole('button', { name: 'Отмена' }).click()
+    await expect(main).toContainText('@test')
+    // The window alone cannot log the main account out: main asks for the confirmation.
+    await win.evaluate(() => (window as unknown as { qclod: { accounts: { logout: (id: string) => Promise<unknown> } } }).qclod.accounts.logout('main'))
+    await expect(main).toContainText('@test')
+    await main.locator('[data-testid="account-logout"]').click()
+    await main.locator('[data-testid="account-logout-confirm"]').click()
+    await expect(main).toContainText('вход не выполнен', { timeout: 15000 })
+  } finally {
+    await app.close()
     rmSync(claude, { recursive: true, force: true })
   }
 })

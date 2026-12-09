@@ -49,7 +49,7 @@ export const accountActions = {
   remove: (id: string) => window.qclod.accounts.remove(id).then(set),
   move: (id: string, by: -1 | 1) => window.qclod.accounts.move(id, by).then(set),
   setOptions: (o: { defaultId?: string; switchOnLimit?: boolean }) => window.qclod.accounts.setOptions(o).then(set),
-  logout: (id: string) => window.qclod.accounts.logout(id).then(set)
+  logout: (id: string, confirmed?: boolean) => window.qclod.accounts.logout(id, confirmed).then(set)
 }
 
 /**

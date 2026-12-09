@@ -521,7 +521,7 @@ export interface TabState extends PersistedTab {
 }
 
 export type RemoteState = 'off' | 'connecting' | 'on' | 'reconnecting' | 'failed'
-export type RemoteBlock = 'sdk' | 'cli' | 'api_key' | 'provider'
+export type RemoteBlock = 'sdk' | 'cli' | 'api_key' | 'provider' | 'login'
 export interface RemoteInfo {
   state: RemoteState
   url?: string

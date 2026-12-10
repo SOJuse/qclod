@@ -417,7 +417,7 @@ test('80% и 92% — разные значки уровня в панели и �
 
 // ------------------------------------------------- ribbon, status line, meters (Task 11)
 
-const TEXT_DIM = 'rgb(161, 161, 171)'
+const TEXT_DIM = 'rgb(180, 180, 190)'
 const CRITICAL = 'rgb(255, 99, 105)'
 
 const meterParts = (win: Page) => {

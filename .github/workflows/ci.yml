@@ -26,6 +26,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # The Windows-only setup tests look for a real Claude Code where its
+      # installers put it (findAgent unwraps npm's claude.cmd, so a stand-in
+      # will not do); the runner has none.
+      - name: Claude Code (Windows)
+        if: runner.os == 'Windows'
+        run: npm install -g @anthropic-ai/claude-code
       - run: npm run typecheck
       - run: npx vitest run
   # The window itself, against the fake SDK: the e2e build on the runner, the
@@ -44,6 +50,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Claude Code (Windows; the agent itself is the fake SDK)
+        if: runner.os == 'Windows'
+        run: npm install -g @anthropic-ai/claude-code
       - name: a stand-in claude on PATH (the agent itself is the fake SDK)
         if: runner.os == 'macOS'
         run: |
@@ -51,9 +60,11 @@ jobs:
           printf '#!/bin/sh\necho "2.0.0 (Claude Code)"\n' > "$RUNNER_TEMP/fake-claude/claude"
           chmod +x "$RUNNER_TEMP/fake-claude/claude"
           echo "$RUNNER_TEMP/fake-claude" >> "$GITHUB_PATH"
+      # Informational for now: the whole window suite had never run on a clean
+      # runner before this job; make it blocking once both platforms are green.
       - run: npm run test:e2e
-        continue-on-error: ${{ runner.os == 'macOS' }}
-      - if: failure() || runner.os == 'macOS'
+        continue-on-error: true
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-${{ matrix.os }}

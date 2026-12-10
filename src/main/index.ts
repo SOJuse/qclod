@@ -115,6 +115,7 @@ import type { FromWorker } from './voice/protocol'
 import { ModelStore } from './voice/modelStore'
 import { modelsRoot } from './voice/modelsRoot'
 import { createVpnService, registerVpnIpc } from './vpn/vpnIpc'
+import { withProxyEnv } from './vpn/proxyEnv'
 import { cudaReady, detectNvidia, VC_REDIST_URL, vcRuntimeReady } from './voice/nvidia'
 import { AccountService } from './accounts/AccountService'
 import { agentCommand, readAccountStatus, runLogout } from './accounts/accountStatus'
@@ -499,6 +500,22 @@ if (gotLock) void app.whenReady().then(async () => {
     return seam > 0 ? seam : settings.autoAnswerMinutes * 60_000
   }
 
+  // 1.0.1: vpn (1.0.3: sing-box) — for Claude Code's process, Telegram and, in «Claude + сайты», the listed sites (system PAC); Qclod itself goes the computer's way.
+  const vpn = createVpnService({
+    dir: userData,
+    box: electronSecretBox(),
+    send: (view) => send(CHANNELS.vpnChanged, view),
+    log: (message) => errorLog.write({ source: 'main', scope: 'vpn', message, at: Date.now() })
+  })
+  registerVpnIpc(vpn)
+  void vpn.startup()
+
+  // Защита аккаунта: every local `claude` — chats, login, its status, logout,
+  // the terminal — leaves through the VPN with the exit's zone, and in strict
+  // mode none starts without a verified tunnel. The env of a process Qclod starts.
+  const agentEnv = async (env: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> =>
+    (withProxyEnv(env, await vpn.claudeEnv()) ?? env) as NodeJS.ProcessEnv
+
   // Учётки: профили Claude Code (CLAUDE_CONFIG_DIR) в userData/accounts/<id>.
   // Under the fixture nothing is asked of a real CLI: every profile answers by
   // itself, and a login takes a code (buildFlags.d.ts).
@@ -517,14 +534,14 @@ if (gotLock) void app.whenReady().then(async () => {
           (process.env['QCLOD_FAKE_ACCOUNTS_IN'] === '1' || !dir.startsWith(join(userData, 'accounts')))
         return inside ? { loggedIn: true, email: `${basename(dir)}@test`, plan: 'max' } : { loggedIn: false }
       }
-      return readAccountStatus(locateAgent(settings.agentPath, process.env), env)
+      return readAccountStatus(locateAgent(settings.agentPath, process.env), await agentEnv(env))
     },
     logout: async (env) => {
       if (__QCLOD_TEST_SEAMS__ && fakeAccounts) {
         fakeLoggedIn.set(env['CLAUDE_CONFIG_DIR'] ?? 'main', false)
         return
       }
-      await runLogout(locateAgent(settings.agentPath, process.env), env)
+      await runLogout(locateAgent(settings.agentPath, process.env), await agentEnv(env))
     },
     startLogin: (env, onProgress) => {
       if (__QCLOD_TEST_SEAMS__ && fakeAccounts) {
@@ -565,19 +582,24 @@ if (gotLock) void app.whenReady().then(async () => {
       const [file, args] = agentCommand(agent, ['auth', 'login'])
       let login: ServerLogin | null = null
       let cancelled = false
-      void loadPty().then((pty) => {
+      const guard = vpn.guardReason()
+      if (guard) {
+        setTimeout(() => onProgress({ state: 'failed', error: guard }), 0)
+        return { sendCode: () => undefined, cancel: () => undefined }
+      }
+      void Promise.all([loadPty(), agentEnv(env)]).then(([pty, loginEnv]) => {
         if (cancelled) return
         login = new ServerLogin({
           spawnPty: pty ? (f, a, o) => pty(f, a, { ...o, name: 'xterm-256color' }) : pipePty,
           onProgress,
           recheck: async () => {
-            const s = await readAccountStatus(agent, env)
+            const s = await readAccountStatus(agent, loginEnv)
             return { loggedIn: s.loggedIn, ...(s.email ? { email: s.email } : {}), claudePath: null, claudeVersion: null }
           },
           platform: process.platform,
           userData
         })
-        login.startCommand(file, args, env)
+        login.startCommand(file, args, loginEnv)
       })
       return {
         sendCode: (code) => login?.sendCode(code),
@@ -737,19 +759,13 @@ if (gotLock) void app.whenReady().then(async () => {
     })
   }
 
-  // 1.0.1: vpn (1.0.3: sing-box) — for Claude Code's process, Telegram and, in «Claude + сайты», the listed sites (system PAC); Qclod itself goes the computer's way.
-  const vpn = createVpnService({
-    dir: userData,
-    box: electronSecretBox(),
-    send: (view) => send(CHANNELS.vpnChanged, view),
-    log: (message) => errorLog.write({ source: 'main', scope: 'vpn', message, at: Date.now() })
-  })
-  registerVpnIpc(vpn)
-  void vpn.startup()
-
   const manager = new AgentSessionManager({
     getAgentPath: () => settings.agentPath,
-    createDriver: createDriverFactory({ relay: relayDriverFactory, localProxyEnv: () => vpn.claudeEnv() }),
+    createDriver: createDriverFactory({
+      relay: relayDriverFactory,
+      localProxyEnv: () => vpn.claudeEnv(),
+      localGuard: () => vpn.guardReason()
+    }),
     onAlert: (id, text) => {
       const tab = controller.list().find((t) => t.id === id)
       if (!tab || offScreen) return
@@ -1094,6 +1110,8 @@ if (gotLock) void app.whenReady().then(async () => {
 
   registerBaseIpc({
     getWindow: () => mainWindow,
+    agentGuard: () => vpn.guardReason(),
+    agentNetEnv: () => vpn.claudeEnv(),
     getSettings: () => settings,
     setSettings: (patch) => {
       const previousHotkey = settings.globalHotkey
@@ -1146,11 +1164,18 @@ if (gotLock) void app.whenReady().then(async () => {
         return
       }
       if (offScreen) return
-      try {
-        openAgentTerminal(locateAgent(settings.agentPath, process.env), cwd)
-      } catch (err) {
-        console.warn('[terminal]', err instanceof Error ? err.message : String(err))
+      const refused = vpn.guardReason()
+      if (refused) {
+        errorLog.write({ source: 'main', scope: 'vpn', message: `«Открыть терминал» не открыт: ${refused}`, at: Date.now() })
+        return
       }
+      void vpn.claudeEnv().then((net) => {
+        try {
+          openAgentTerminal(locateAgent(settings.agentPath, process.env), cwd, undefined, process.platform, net)
+        } catch (err) {
+          console.warn('[terminal]', err instanceof Error ? err.message : String(err))
+        }
+      })
     },
     rememberDefault: (patch) => {
       settings = mergeDefaults(settings, { defaults: patch })

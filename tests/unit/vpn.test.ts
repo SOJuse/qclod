@@ -3,10 +3,12 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { DEFAULT_SOCKS_PORT, DEFAULT_VPN_SITES, parseSites, telegramProxyUrl } from '@shared/vpn'
+import { DEFAULT_SOCKS_PORT, DEFAULT_VPN_SITES, exitVerdictOf, parseSites, telegramProxyUrl, type VpnExit } from '@shared/vpn'
+import { parseExitGeo } from '@main/vpn/exitGeo'
+import { macEnvLines } from '@main/system/console'
 import { linkSecrets, parseHy2Link, serverPorts, singBoxConfig } from '@main/vpn/link'
 import { describeOther, pacDecision, pacScript, parseWindowsProxy, PAC_PATH, type OtherProxy } from '@main/vpn/pac'
-import { backoffMs, claudeProxyEnv, withProxyEnv } from '@main/vpn/proxyEnv'
+import { backoffMs, claudeProxyEnv, localeEnv, QUIET_ENV, withProxyEnv } from '@main/vpn/proxyEnv'
 import { applyPac, macActiveService, macProxy, restorePac, windowsProxy, type Registry } from '@main/vpn/systemProxy'
 import { loadVpnRecord } from '@main/vpn/vpnStore'
 import { DEAD_PORT, friendlyReason, parseLogLine, VpnService, type ClientProcess, type VpnDeps } from '@main/vpn/vpnService'
@@ -351,6 +353,7 @@ function setup(
     portFree?: (p: number) => Promise<boolean>
     binaryExists?: boolean
     dir?: string
+    exit?: () => Promise<VpnExit>
   } = {}
 ) {
   const dir = opts.dir ?? mkdtempSync(join(tmpdir(), 'qclod-vpn-'))
@@ -373,6 +376,7 @@ function setup(
     },
     ipThrough: async () => '203.0.113.7',
     ipDirect: async () => '198.51.100.2',
+    exitThrough: opts.exit ?? (async () => ({ ip: '203.0.113.7', countryCode: 'DE', country: 'Germany', timezone: 'Europe/Berlin', at: 1 })),
     spawnClient: (_bin, config) => {
       const lines: Array<(l: string) => void> = []
       const exits: Array<(c: number | null) => void> = []
@@ -746,5 +750,144 @@ describe('VpnService never lets Claude go around the tunnel', () => {
     expect(s.svc.view().status).toBe('error')
     expect((await s.svc.claudeEnv())?.['HTTPS_PROXY']).toBe(`http://127.0.0.1:${DEAD_PORT}`)
     await s.svc.dispose()
+  })
+})
+
+
+describe('Защита аккаунта: the exit as geo services see it', () => {
+  test('ipwho.is: timezone is an object; ipapi.co: country_name; ipinfo.io: country is the code', () => {
+    expect(parseExitGeo('{"success":true,"ip":"203.0.113.7","country":"Germany","country_code":"DE","timezone":{"id":"Europe/Berlin"}}', 5)).toEqual({
+      ip: '203.0.113.7', countryCode: 'DE', country: 'Germany', timezone: 'Europe/Berlin', at: 5
+    })
+    expect(parseExitGeo('{"ip":"198.51.100.9","country":"NL","country_name":"Netherlands","country_code":"NL","timezone":"Europe/Amsterdam"}', 1)).toMatchObject({
+      countryCode: 'NL', country: 'Netherlands', timezone: 'Europe/Amsterdam'
+    })
+    expect(parseExitGeo('{"ip":"192.0.2.1","country":"US","timezone":"America/New_York"}', 1)).toMatchObject({ countryCode: 'US', country: 'US' })
+  })
+
+  test('not an answer: a failure, no IP, no two-letter country, garbage; a bad zone is dropped', () => {
+    expect(parseExitGeo('{"success":false,"message":"rate limit"}', 1)).toBeNull()
+    expect(parseExitGeo('{"error":true,"reason":"RateLimited"}', 1)).toBeNull()
+    expect(parseExitGeo('{"country_code":"DE"}', 1)).toBeNull()
+    expect(parseExitGeo('{"ip":"1.2.3.4","country_code":"ZZ"}', 1)).toBeNull()
+    expect(parseExitGeo('<html>', 1)).toBeNull()
+    expect(parseExitGeo('{"ip":"1.2.3.4","country_code":"de","timezone":"; rm -rf /"}', 1)).toMatchObject({ countryCode: 'DE', timezone: null })
+  })
+
+  test('the verdict: an unsupported region is blocked, a served one ok, nothing — unknown', () => {
+    expect(exitVerdictOf({ countryCode: 'RU' })).toBe('blocked')
+    expect(exitVerdictOf({ countryCode: 'HK' })).toBe('blocked')
+    expect(exitVerdictOf({ countryCode: 'DE' })).toBe('ok')
+    expect(exitVerdictOf(null)).toBe('unknown')
+  })
+
+  test('the zone and an English locale; the quiet env turns telemetry off', () => {
+    expect(localeEnv('Europe/Berlin')).toEqual({ LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', TZ: 'Europe/Berlin' })
+    expect(localeEnv(null)).not.toHaveProperty('TZ')
+    expect(QUIET_ENV).toEqual({ DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' })
+  })
+
+  test('a Mac Terminal script clears the shell proxy and exports ours, quoted', () => {
+    const lines = macEnvLines({ HTTPS_PROXY: 'http://127.0.0.1:1', TZ: "Europe/Ber'lin", 'BAD NAME': 'x' })
+    expect(lines[0]).toMatch(/^unset .*HTTPS_PROXY.*all_proxy/)
+    expect(lines).toContain("export HTTPS_PROXY='http://127.0.0.1:1'")
+    expect(lines).toContain("export TZ='Europe/Ber'\\''lin'")
+    expect(lines.join('\n')).not.toContain('BAD NAME')
+    expect(macEnvLines(null)).toEqual([])
+  })
+})
+
+describe('Защита аккаунта: VpnService', () => {
+  const dirs: string[] = []
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+  })
+  const make = (o: Parameters<typeof setup>[0] = {}) => {
+    const s = setup(o)
+    dirs.push(s.dir)
+    return s
+  }
+
+  test('off by default: no VPN — no env, nothing refused', async () => {
+    const { svc } = make()
+    expect(svc.view()).toMatchObject({ strict: false, alignLocale: true, exit: null, exitVerdict: 'unknown', guard: null })
+    expect(await svc.claudeEnv()).toBeNull()
+    expect(svc.guardReason()).toBeNull()
+    await svc.dispose()
+  })
+
+  test('strict: no link / VPN off — refused with a reason, and the env is a dead proxy, never none', async () => {
+    const { svc } = make()
+    svc.setOptions({ strict: true })
+    expect(svc.guardReason()).toMatch(/не настроен/)
+    await svc.setLink(LINK)
+    expect(svc.guardReason()).toMatch(/выключен/)
+    const env = await svc.claudeEnv()
+    expect(env?.['HTTPS_PROXY']).toBe(`http://127.0.0.1:${DEAD_PORT}`)
+    expect(env?.['DISABLE_TELEMETRY']).toBe('1')
+    expect(svc.view().guard).toMatch(/выключен/)
+    await svc.dispose()
+  })
+
+  test('connected: the exit is checked through the tunnel; Claude gets its zone; strict adds the quiet env', async () => {
+    const { svc, children, dir } = make()
+    await svc.setLink(LINK)
+    await svc.connect()
+    children[0]!.line(STARTED)
+    await vi.waitFor(() => expect(svc.view().exit?.countryCode).toBe('DE'))
+    expect(svc.view()).toMatchObject({ exitVerdict: 'ok', exitChanged: false, guard: null })
+    let env = await svc.claudeEnv()
+    expect(env).toMatchObject({ HTTPS_PROXY: 'http://127.0.0.1:40000', TZ: 'Europe/Berlin', LANG: 'en_US.UTF-8' })
+    expect(env).not.toHaveProperty('DISABLE_TELEMETRY')
+    svc.setOptions({ strict: true })
+    env = await svc.claudeEnv()
+    expect(env).toMatchObject({ DISABLE_TELEMETRY: '1', TZ: 'Europe/Berlin' })
+    svc.setOptions({ alignLocale: false })
+    expect(await svc.claudeEnv()).not.toHaveProperty('TZ')
+    expect(loadVpnRecord(dir)).toMatchObject({ strict: true, alignLocale: false, lastExit: { countryCode: 'DE' } })
+    expect(svc.journalLines().join('\n')).toContain('Выход: 203.0.113.7 · Germany (DE) · Europe/Berlin')
+    await svc.dispose()
+  })
+
+  test('an exit in an unsupported region: a warning; strict refuses and points Claude at a dead proxy', async () => {
+    const { svc, children } = make({ exit: async () => ({ ip: '192.0.2.9', countryCode: 'RU', country: 'Russia', timezone: 'Europe/Moscow', at: 1 }) })
+    await svc.setLink(LINK)
+    await svc.connect()
+    children[0]!.line(STARTED)
+    await vi.waitFor(() => expect(svc.view().exitVerdict).toBe('blocked'))
+    expect(svc.guardReason()).toBeNull()
+    expect(svc.journalLines().join('\n')).toMatch(/не обслуживает.*риск бана/)
+    expect((await svc.claudeEnv())?.['HTTPS_PROXY']).toBe('http://127.0.0.1:40000')
+    svc.setOptions({ strict: true })
+    expect(svc.guardReason()).toMatch(/Russia \(RU\)/)
+    expect((await svc.claudeEnv())?.['HTTPS_PROXY']).toBe(`http://127.0.0.1:${DEAD_PORT}`)
+    await svc.dispose()
+  })
+
+  test('a jump to another country since last time is noted', async () => {
+    const first = make()
+    await first.svc.setLink(LINK)
+    await first.svc.connect()
+    first.children[0]!.line(STARTED)
+    await vi.waitFor(() => expect(first.svc.view().exit?.countryCode).toBe('DE'))
+    await first.svc.dispose()
+    const second = make({ dir: first.dir, exit: async () => ({ ip: '192.0.2.10', countryCode: 'NL', country: 'Netherlands', timezone: 'Europe/Amsterdam', at: 2 }) })
+    await second.svc.connect()
+    second.children[0]!.line(STARTED)
+    await vi.waitFor(() => expect(second.svc.view().exitChanged).toBe(true))
+    expect(second.svc.journalLines().join('\n')).toMatch(/было DE, стало NL/)
+    await second.svc.dispose()
+  })
+
+  test('geo services silent: the exit stays unknown, a line in the journal, strict does not refuse for it', async () => {
+    const { svc, children } = make({ exit: async () => Promise.reject(new Error('down')) })
+    svc.setOptions({ strict: true })
+    await svc.setLink(LINK)
+    await svc.connect()
+    children[0]!.line(STARTED)
+    await vi.waitFor(() => expect(svc.journalLines().join('\n')).toMatch(/геосервисы не ответили/))
+    expect(svc.view().exitVerdict).toBe('unknown')
+    expect(svc.guardReason()).toBeNull()
+    await svc.dispose()
   })
 })

@@ -1,6 +1,6 @@
 // 1.0.1: vpn — the row at the foot of the sidebar: shield, «VPN», a dot of its state, the delay.
 // 1.0.3: the mode in one click, the next try of a reconnect, the sites' state.
-import { Shield } from 'lucide-react'
+import { Shield, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { retryText, useSecondsUntil, useVpn, vpnActions, vpnTone, VPN_STATUS_TEXT } from '../../vpn/useVpn'
 import { sitesLine, VpnModeSwitch } from '../../vpn/VpnModeSwitch'
@@ -38,6 +38,9 @@ export function VpnButton({ onOpenSettings }: { onOpenSettings: () => void }): J
   }
   const retry = vpn.enabled ? retryText(vpn.retry, left) : null
   const sites = vpn.enabled ? sitesLine(vpn) : null
+  // Защита аккаунта: the shield says whether the kill-switch is on and whether something is wrong.
+  const alarm = vpn.guard !== null || vpn.exitVerdict === 'blocked'
+  const GuardIcon = alarm ? ShieldAlert : vpn.strict ? ShieldCheck : Shield
 
   return (
     <div className="vpn-row" ref={ref}>
@@ -51,6 +54,14 @@ export function VpnButton({ onOpenSettings }: { onOpenSettings: () => void }): J
           <div className="vpn-pop-server" data-testid="vpn-server">
             {vpn.configured ? vpn.name || vpn.host : 'Ссылка не задана'}
           </div>
+          {vpn.exit && (
+            <div className="vpn-pop-exit" data-testid="vpn-menu-exit">
+              {vpn.exit.ip} · {vpn.exit.countryCode}
+              {vpn.exit.timezone ? ` · ${vpn.exit.timezone}` : ''}
+            </div>
+          )}
+          {vpn.guard && <div className="vpn-pop-error">{vpn.guard}</div>}
+          {!vpn.guard && vpn.exitVerdict === 'blocked' && <div className="vpn-pop-error">Регион выхода не обслуживается Anthropic — риск бана</div>}
           {vpn.lastError && vpn.status !== 'connected' && <div className="vpn-pop-error">{vpn.lastError}</div>}
           {retry && (
             <div className="vpn-pop-hint" data-testid="vpn-menu-retry">
@@ -112,8 +123,13 @@ export function VpnButton({ onOpenSettings }: { onOpenSettings: () => void }): J
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <Shield size={14} aria-hidden="true" />
+        <GuardIcon size={14} aria-hidden="true" className={alarm ? 'vpn-alarm' : undefined} />
         <span>VPN</span>
+        {vpn.exit && (
+          <span className={`vpn-cc${vpn.exitVerdict === 'blocked' ? ' is-blocked' : ''}`} data-testid="vpn-exit-cc" title={`Выход: ${vpn.exit.ip} · ${vpn.exit.country}${vpn.exit.timezone ? ` · ${vpn.exit.timezone}` : ''}`}>
+            {vpn.exit.countryCode}
+          </span>
+        )}
         <span className={`vpn-dot is-${tone}`} aria-hidden="true" />
         {vpn.status === 'connected' && vpn.latencyMs !== null && (
           <span className="vpn-ms" data-testid="vpn-latency">

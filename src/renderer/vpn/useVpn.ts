@@ -52,7 +52,7 @@ export const vpnActions = {
   setLink: (link: string) => window.qclod.vpn.setLink(link).then(set),
   pasteLink: () => window.qclod.vpn.pasteLink().then(set),
   setMode: (mode: VpnMode) => window.qclod.vpn.setOptions({ mode }).then(set),
-  setOptions: (o: { autoConnect?: boolean; sites?: string | string[] | 'defaults' }) => window.qclod.vpn.setOptions(o).then(set),
+  setOptions: (o: { autoConnect?: boolean; sites?: string | string[] | 'defaults'; strict?: boolean; alignLocale?: boolean }) => window.qclod.vpn.setOptions(o).then(set),
   check: () => window.qclod.vpn.check(),
   journal: () => window.qclod.vpn.journal()
 }

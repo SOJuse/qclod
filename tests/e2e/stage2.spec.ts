@@ -226,7 +226,7 @@ test('правило «разрешить всё такое» для пути Wi
       .poll(() => (existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Array<{ target?: string }>) : []).map((r) => r.target))
       .toEqual([path])
 
-    await win.keyboard.press('Control+,')
+    await win.keyboard.press('ControlOrMeta+,')
     await win.locator('[data-testid="settings-nav-permissions"]').click()
     await expect(win.locator('[data-testid="permission-rule"] .settings-rule-target')).toHaveText(path)
   } finally {

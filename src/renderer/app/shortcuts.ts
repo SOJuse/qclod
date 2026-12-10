@@ -99,6 +99,31 @@ export function formatKeys(keys: string, platform: Platform): string {
   return parts.map((p) => (p === 'Mod' ? 'Ctrl' : p)).join('+')
 }
 
+const MAC_ACCELERATOR: Record<string, string> = {
+  commandorcontrol: '⌘',
+  cmdorctrl: '⌘',
+  command: '⌘',
+  cmd: '⌘',
+  super: '⌘',
+  meta: '⌘',
+  control: '⌃',
+  ctrl: '⌃',
+  alt: '⌥',
+  option: '⌥',
+  shift: '⇧',
+  space: 'Space'
+}
+
+/** An Electron accelerator as a Mac shows keys: «Control+Shift+Space» → «⌃⇧Space». */
+export function macAccelerator(accel: string): string {
+  return accel
+    .split('+')
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => MAC_ACCELERATOR[p.toLowerCase()] ?? (p.length === 1 ? p.toUpperCase() : p))
+    .join('')
+}
+
 /** The keys of an action as shown here; Cmd+H hides the app on a Mac, so history is Cmd+Y there. */
 export function actionKeys(id: AppActionId, platform: Platform = currentPlatform()): string | undefined {
   const keys = APP_ACTIONS.find((a) => a.id === id)?.keys

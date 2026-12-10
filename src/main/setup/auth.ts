@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import type { AuthStatus, LoginProgress } from '../../shared/types'
-import { macCommandFile, openInMacTerminal, shq } from '../system/console'
+import { macCommandFile, macEnvLines, openInMacTerminal, shq } from '../system/console'
+import { withProxyEnv } from '../vpn/proxyEnv'
 import { quoteArg } from './install'
 
 export type { AuthStatus, LoginProgress }
@@ -108,11 +109,13 @@ const LOGIN_LINE_VAR = 'QCLOD_LOGIN_LINE'
 export function openLoginWindow(
   agent: string,
   spawnFn: SpawnLike = spawn,
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  /** Защита аккаунта: the VPN's env (vpnService.claudeEnv); null — none. */
+  net: Record<string, string> | null = null
 ): void {
   if (platform === 'darwin') {
     const program = /\.js$/i.test(agent) ? `node ${shq(agent)}` : shq(agent)
-    openInMacTerminal(macCommandFile([`exec ${program} auth login`]), spawnFn as never)
+    openInMacTerminal(macCommandFile([...macEnvLines(net), `exec ${program} auth login`]), spawnFn as never)
     return
   }
   const child = spawnFn(
@@ -122,7 +125,7 @@ export function openLoginWindow(
       detached: true,
       windowsHide: false,
       windowsVerbatimArguments: true,
-      env: { ...process.env, [LOGIN_LINE_VAR]: loginCommandLine(agent) }
+      env: { ...(withProxyEnv(process.env, net) ?? process.env), [LOGIN_LINE_VAR]: loginCommandLine(agent) }
     }
   )
   child.on('error', (e) => console.warn('[login]', e.message))

@@ -43,14 +43,14 @@ test('Ctrl+T открывает вкладку, Ctrl+1/Ctrl+2 переключа
     await ready(win)
     await expect(tabs(win)).toHaveCount(1)
 
-    await win.keyboard.press('Control+t')
+    await win.keyboard.press('ControlOrMeta+t')
     await expect(tabs(win)).toHaveCount(2)
     await expect(active(win)).toHaveCount(1)
     await expect(tabs(win).nth(1)).toHaveClass(/is-active/)
 
-    await win.keyboard.press('Control+1')
+    await win.keyboard.press('ControlOrMeta+1')
     await expect(tabs(win).nth(0)).toHaveClass(/is-active/)
-    await win.keyboard.press('Control+2')
+    await win.keyboard.press('ControlOrMeta+2')
     await expect(tabs(win).nth(1)).toHaveClass(/is-active/)
 
     // Round the ring: forward from the last wraps to the first, back goes the other way.
@@ -60,10 +60,10 @@ test('Ctrl+T открывает вкладку, Ctrl+1/Ctrl+2 переключа
     await expect(tabs(win).nth(1)).toHaveClass(/is-active/)
 
     // Ctrl+9 is the last tab; Ctrl+5 with only two tabs does nothing.
-    await win.keyboard.press('Control+1')
-    await win.keyboard.press('Control+9')
+    await win.keyboard.press('ControlOrMeta+1')
+    await win.keyboard.press('ControlOrMeta+9')
     await expect(tabs(win).nth(1)).toHaveClass(/is-active/)
-    await win.keyboard.press('Control+5')
+    await win.keyboard.press('ControlOrMeta+5')
     await expect(tabs(win).nth(1)).toHaveClass(/is-active/)
   } finally {
     await close(app, profile, folder)
@@ -75,10 +75,10 @@ test('Ctrl+W закрывает свободную вкладку сразу', a
   try {
     const win = await app.firstWindow()
     await ready(win)
-    await win.keyboard.press('Control+t')
+    await win.keyboard.press('ControlOrMeta+t')
     await expect(tabs(win)).toHaveCount(2)
 
-    await win.keyboard.press('Control+w')
+    await win.keyboard.press('ControlOrMeta+w')
     await expect(tabs(win)).toHaveCount(1)
     await expect(win.locator('[data-testid="close-guard"]')).toHaveCount(0)
   } finally {
@@ -94,7 +94,7 @@ test('Ctrl+W на работающей вкладке закрывает тол�
   try {
     const win = await app.firstWindow()
     await ready(win)
-    await win.keyboard.press('Control+t')
+    await win.keyboard.press('ControlOrMeta+t')
     await expect(tabs(win)).toHaveCount(2)
 
     const input = win.locator('[data-testid="composer-input"]')
@@ -103,12 +103,12 @@ test('Ctrl+W на работающей вкладке закрывает тол�
     await input.press('Enter')
     await expect(win.locator('[data-testid="composer-stop"]')).toBeVisible({ timeout: 15000 })
 
-    await win.keyboard.press('Control+w')
+    await win.keyboard.press('ControlOrMeta+w')
     const guard = win.locator('[data-testid="close-guard"]')
-    await expect(guard).toContainText('Ctrl+W ещё раз закроет чат')
+    await expect(guard).toContainText(`${process.platform === 'darwin' ? '⌘W' : 'Ctrl+W'} ещё раз закроет чат`)
     await expect(tabs(win)).toHaveCount(2)
 
-    await win.keyboard.press('Control+w')
+    await win.keyboard.press('ControlOrMeta+w')
     await expect(tabs(win)).toHaveCount(1)
     await expect(guard).toHaveCount(0)
   } finally {
@@ -125,9 +125,9 @@ test('Ctrl+B прячет боковую панель, кнопка в заго�
     const toggle = win.locator('[data-testid="sidebar-toggle"]')
     await expect(sidebar).toBeVisible()
     await expect(toggle).toHaveAttribute('aria-label', 'Скрыть боковую панель')
-    expect(await toggle.getAttribute('title')).toContain('Ctrl+B')
+    expect(await toggle.getAttribute('title')).toContain(process.platform === 'darwin' ? '⌘B' : 'Ctrl+B')
 
-    await win.keyboard.press('Control+b')
+    await win.keyboard.press('ControlOrMeta+b')
     await expect(sidebar).toHaveCount(0)
     await expect(toggle).toHaveAttribute('aria-label', 'Показать боковую панель')
 
@@ -145,7 +145,7 @@ test('Ctrl+K открывает поиск по всему; «настр» + Ent
     const win = await app.firstWindow()
     await ready(win)
 
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     const palette = win.locator('[data-testid="action-palette"]')
     await expect(palette).toBeVisible()
     const query = win.locator('[data-testid="action-query"]')
@@ -168,7 +168,7 @@ test('Ctrl+K открывает поиск по всему; «настр» + Ent
     await expect(palette).toHaveCount(0)
     await expect(win.locator('[data-testid="composer-input"]')).toBeFocused()
 
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     await win.locator('[data-testid="action-query"]').pressSequentially('настр')
     await expect(win.locator('[data-testid="action-item"]').first()).toContainText('Настройки')
     await win.keyboard.press('Enter')
@@ -184,10 +184,12 @@ test('Ctrl+K на русской раскладке (код клавиши, не
   try {
     const win = await app.firstWindow()
     await ready(win)
-    await win.evaluate(() =>
+    // Mod is Cmd on a Mac, Ctrl elsewhere.
+    await win.evaluate((mac) =>
       window.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'л', code: 'KeyK', ctrlKey: true, cancelable: true })
-      )
+        new KeyboardEvent('keydown', { key: 'л', code: 'KeyK', ctrlKey: !mac, metaKey: mac, cancelable: true })
+      ),
+      process.platform === 'darwin'
     )
     await expect(win.locator('[data-testid="action-palette"]')).toBeVisible()
   } finally {
@@ -200,9 +202,9 @@ test('Ctrl+W при открытой палитре не закрывает ок
   try {
     const win = await app.firstWindow()
     await ready(win)
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     await expect(win.locator('[data-testid="action-palette"]')).toBeVisible()
-    await win.keyboard.press('Control+w')
+    await win.keyboard.press('ControlOrMeta+w')
     await win.waitForTimeout(500)
     expect(win.isClosed()).toBe(false)
     expect(app.windows().length).toBe(1)
@@ -218,9 +220,9 @@ test('Ctrl+K закрывает палитру и возвращает курс�
   try {
     const win = await app.firstWindow()
     await ready(win)
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     await expect(win.locator('[data-testid="action-palette"]')).toBeVisible()
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     await expect(win.locator('[data-testid="action-palette"]')).toHaveCount(0)
     await expect(win.locator('[data-testid="composer-input"]')).toBeFocused()
   } finally {
@@ -235,12 +237,12 @@ test('копирование, вставка и отмена в поле раб�
     await ready(win)
     const input = win.locator('[data-testid="composer-input"]')
     await input.pressSequentially('привет')
-    await win.keyboard.press('Control+a')
-    await win.keyboard.press('Control+c')
+    await win.keyboard.press('ControlOrMeta+a')
+    await win.keyboard.press('ControlOrMeta+c')
     await win.keyboard.press('End')
-    await win.keyboard.press('Control+v')
+    await win.keyboard.press('ControlOrMeta+v')
     await expect(input).toHaveValue('приветпривет')
-    await win.keyboard.press('Control+z')
+    await win.keyboard.press('ControlOrMeta+z')
     await expect(input).not.toHaveValue('приветпривет')
   } finally {
     await close(app, profile, folder)
@@ -255,9 +257,11 @@ test('у каждой видимой кнопки есть подсказка, �
     const buttons = await win.locator('button:visible').all()
     expect(buttons.length).toBeGreaterThan(5)
     for (const b of buttons) expect((await b.getAttribute('title'))?.trim()).toBeTruthy()
-    expect(await win.locator('[data-testid="tab-new"]').getAttribute('title')).toContain('Ctrl+T')
-    expect(await win.locator('[data-testid="open-settings"]').getAttribute('title')).toContain('Ctrl+,')
-    expect(await win.locator('[data-testid="panel-open"], [data-testid="panel-close"]').first().getAttribute('title')).toContain('Ctrl+\\')
+    // Keys as the platform writes them: ⌘T on a Mac, Ctrl+T elsewhere (shortcuts.ts formatKeys).
+    const mod = (k: string): string => (process.platform === 'darwin' ? `⌘${k}` : `Ctrl+${k}`)
+    expect(await win.locator('[data-testid="tab-new"]').getAttribute('title')).toContain(mod('T'))
+    expect(await win.locator('[data-testid="open-settings"]').getAttribute('title')).toContain(mod(','))
+    expect(await win.locator('[data-testid="panel-open"], [data-testid="panel-close"]').first().getAttribute('title')).toContain(mod('\\'))
   } finally {
     await close(app, profile, folder)
   }
@@ -271,15 +275,15 @@ test('Ctrl+= / Ctrl+- / Ctrl+0 меняют масштаб окна, строк�
     const zoom = (): Promise<number> =>
       app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.getZoomLevel())
     expect(await zoom()).toBe(0)
-    await win.keyboard.press('Control+=')
+    await win.keyboard.press('ControlOrMeta+=')
     await expect.poll(zoom).toBe(0.5)
-    await win.keyboard.press('Control+-')
-    await win.keyboard.press('Control+-')
+    await win.keyboard.press('ControlOrMeta+-')
+    await win.keyboard.press('ControlOrMeta+-')
     await expect.poll(zoom).toBe(-0.5)
-    await win.keyboard.press('Control+0')
+    await win.keyboard.press('ControlOrMeta+0')
     await expect.poll(zoom).toBe(0)
 
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     await win.locator('[data-testid="action-query"]').fill('круп')
     await expect(win.locator('[data-testid="action-item"]').first()).toContainText('Крупнее')
     await win.keyboard.press('Enter')
@@ -296,9 +300,9 @@ test('Ctrl+R: черновик, вложение и вторая панель в
   try {
     const win = await app.firstWindow()
     await ready(win)
-    await win.keyboard.press('Control+t')
+    await win.keyboard.press('ControlOrMeta+t')
     await expect(tabs(win)).toHaveCount(2)
-    await win.keyboard.press('Control+Shift+Enter')
+    await win.keyboard.press('ControlOrMeta+Shift+Enter')
     await expect(win.locator('[data-testid="chat-pane"]')).toHaveCount(2)
 
     const input = win.locator('[data-testid="composer-input"]').first()
@@ -307,7 +311,7 @@ test('Ctrl+R: черновик, вложение и вторая панель в
     await win.locator('[data-testid="composer-clip"]').first().click()
     await expect(win.locator('[data-testid="composer-chip"]')).toHaveCount(1)
 
-    await win.keyboard.press('Control+r')
+    await win.keyboard.press('ControlOrMeta+r')
     await win.waitForLoadState('domcontentloaded')
 
     await expect(win.locator('[data-testid="chat-pane"]')).toHaveCount(2, { timeout: 15000 })

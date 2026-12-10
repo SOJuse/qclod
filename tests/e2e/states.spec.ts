@@ -111,7 +111,7 @@ test('история в боковой панели: «Начать заново
   try {
     const err = win.locator('[data-testid="sidebar"] [data-state="error"]')
     await expect(err).toBeVisible({ timeout: 15000 })
-    await win.keyboard.press('Control+K')
+    await win.keyboard.press('ControlOrMeta+K')
     // 1.0.3: «Перезапустить сессию» continues the same conversation; a new session is «Начать заново».
     await win.locator('[data-testid="action-query"]').fill('начать заново')
     await win.keyboard.press('Enter')
@@ -290,7 +290,7 @@ test('панель без данных — ни одного уверенног�
 test('палитра Ctrl+K: ничего не нашлось', async () => {
   const { app, win } = await launchQclod()
   try {
-    await win.keyboard.press('Control+K')
+    await win.keyboard.press('ControlOrMeta+K')
     // Not Latin: the palette searches the folder's files too, and their paths are Latin.
     await win.locator('[data-testid="action-query"]').fill('щщщщ')
     const empty = win.locator('[data-testid="action-palette"] [data-state="empty"]')

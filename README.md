@@ -1,145 +1,192 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" width="112" height="112" alt="Qclod logo" />
+
 # Qclod
 
-## Что это
+**A native desktop cockpit for Claude Code — on Windows and macOS.**
 
-Окно для Claude Code на Windows и на Mac с чипом Apple (M1 и новее). Нужна подписка Claude (Pro или Max) или ключ API.
+Tabs and splits, live subagent graphs, context & limit meters, SSH servers, a built-in account-protection tunnel —
+everything the `claude` CLI does, with the controls an engineer actually wants on screen.
 
-## Как поставить на Windows
+[![Release](https://img.shields.io/github/v/release/SOJuse/qclod?style=flat-square&color=5a8bff&label=release)](https://github.com/SOJuse/qclod/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/SOJuse/qclod/total?style=flat-square&color=4cc38a)](https://github.com/SOJuse/qclod/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/SOJuse/qclod/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/SOJuse/qclod/actions/workflows/ci.yml)
+![Windows](https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-000000?style=flat-square&logo=apple&logoColor=white)
+![Electron](https://img.shields.io/badge/Electron-33-47848F?style=flat-square&logo=electron&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 
-Скачайте `Qclod-X.Y.Z-setup.exe` со страницы релизов: https://github.com/SOJuse/qclod/releases/latest. Запустите файл и пройдите мастер установки.
+[**Download**](https://github.com/SOJuse/qclod/releases/latest) ·
+[Features](#-features) ·
+[Install](#-install) ·
+[Account protection](#-account-protection) ·
+[Development](#-development) ·
+[Русский](README.ru.md)
 
-При запуске установщика Windows может написать «Windows защитил ваш компьютер». Нажмите «Подробнее», затем «Выполнить в любом случае».
+<br/>
 
-Почему так: у установщика нет платной подписи. Файл собирается на GitHub из этого репозитория.
+<img src="docs/assets/screenshot-chat.png" width="880" alt="Qclod: a chat with tool calls, the context and limits panel, and the status line" />
 
-## Qclod на Mac
+</div>
 
-Нужен Mac с чипом Apple (M1 и новее) и macOS 11 и новее.
+---
 
-1. Скачайте `Qclod-<версия>-arm64.dmg`, откройте его и перетащите Qclod в «Программы».
-2. При первом запуске macOS скажет, что не может проверить приложение. Нажмите «Готово».
-3. Откройте «Системные настройки» → «Конфиденциальность и безопасность», внизу у строки про Qclod нажмите «Открыть всё равно» и подтвердите паролем. Кнопка видна около часа после попытки запуска.
-4. Если macOS пишет, что Qclod «повреждён»: `xattr -dr com.apple.quarantine /Applications/Qclod.app`.
-5. После обновления macOS может один раз спросить доступ к связке ключей — там лежат сохранённые пароли серверов.
+## ✨ Features
 
-Почему так: у приложения нет подписи Apple, оно подписано только локально (ad-hoc). Сборка идёт на GitHub из этого репозитория.
+| | |
+|---|---|
+| 🗂 **Projects, tabs, splits** | Projects and their chats in the sidebar; up to four chats side by side. `⌘K` / `Ctrl+K` searches chats, projects, past conversations (full text), files, templates and actions. |
+| 🧠 **Context & limits, live** | Context window breakdown (messages / system prompt / compaction reserve / free), 5-hour and weekly plan limits with reset times, MCP server status — always one glance away. |
+| 🤖 **Subagents you can see** | Background agents as a board, a graph or a timeline, each with its own feed. Message an agent, stop one, or stop them all. |
+| 🛡 **Permission modes** | `ask` · `accept edits` · `plan` · `auto-yes` · `classifier` · `allow-listed only` · `no checks`. Deny with a reason, edit a plan before approving, allow for the session only. |
+| 🔁 **Works while you don't** | Auto-answers after a timeout, resumes after a crash or a hit limit, keeps the machine awake while the agent works, moves a chat to the next account at a limit. |
+| 🌐 **SSH servers** | Run the agent on a Linux box through a small relay daemon: it keeps working with your laptop closed, and the chat resumes where it was. Remote files, `@`-mentions, uploads and a terminal. |
+| 🔒 **Account protection** | A per-app tunnel (sing-box / Hysteria2) for every local `claude` process with a kill-switch, exit-region check and matching time zone. [More ↓](#-account-protection) |
+| 🧩 **Git panel, templates, voice** | Diff and commit selected files; reusable prompt templates (and “harvest my templates” from your history); local push-to-talk dictation on Windows. |
+| 📱 **Remote Control** | Continue the same session from your phone or claude.ai. |
 
-## Первый запуск
+## 📦 Install
 
-На первом экране нажмите «Установить» — Qclod поставит Claude Code. Потом нажмите «Войти»: откроется окно, а в нём браузер. Когда вы войдёте, Qclod заметит это сам. Останется нажать «Начать работу».
+Grab the latest build from **[Releases](https://github.com/SOJuse/qclod/releases/latest)**. A Claude **Pro / Max** subscription or an API key is required.
 
-Если установка не получилась, нажмите «Попробовать снова». Если и так не выходит, нажмите «Открыть настройки» и укажите путь к `claude.exe` (на Mac — к `claude`). На Mac Qclod берёт PATH из вашей оболочки входа и находит `claude`, поставленный из терминала.
+<details>
+<summary><b>🪟 Windows (x64)</b></summary>
 
-## Проекты и чаты
+1. Download `Qclod-X.Y.Z-setup.exe` and run it.
+2. SmartScreen may say *“Windows protected your PC”* → **More info** → **Run anyway** (the installer is built by GitHub Actions from this repo, but it is not code-signed).
+3. Updates are downloaded automatically; a portable `Qclod.exe` is also available.
 
-Слева — проекты и их чаты. Чаты можно открыть рядом: до четырёх в сплите. Ctrl+K (на Mac — Cmd+K) ищет по всему сразу: чаты, проекты, прошлые разговоры (и по их тексту), файлы, шаблоны, действия.
+</details>
 
-## Сообщения во время работы
+<details>
+<summary><b>🍎 macOS (Apple Silicon, macOS 11+)</b></summary>
 
-Пока агент работает, новые сообщения встают в очередь над полем ввода. У каждого — «Отправить сейчас», «Изменить» и «Убрать из очереди».
+1. Download `Qclod-X.Y.Z-arm64.dmg`, drag **Qclod** to *Applications*.
+2. First launch: macOS cannot verify the app → **Done**, then *System Settings → Privacy & Security → Open Anyway*.
+3. If macOS says the app is “damaged”: `xattr -dr com.apple.quarantine /Applications/Qclod.app`.
+4. Qclod reads `PATH` from your login shell, so a `claude` installed from the terminal is found automatically.
 
-## Агент без вас
+The app is ad-hoc signed only (no Apple Developer ID).
 
-- «Авто-да» — Qclod сам отвечает «разрешить» на запросы агента. В настройках задаётся, через сколько минут Qclod сам ответит на вопрос или одобрит план, если вы не ответили.
-- Если агент упал или упёрся в лимит, Qclod продолжит работу сам, когда это станет возможно.
-- Пока агент работает, компьютер не засыпает сам. Закрытая крышка ноутбука, кнопка питания и «Сон» всё равно его усыпят — работа встанет до пробуждения. Чтобы агент работал при закрытом компьютере, запускайте его на сервере (см. «Серверы по SSH»).
-- Remote Control — продолжить сессию с телефона или claude.ai.
+</details>
 
-## Сабагенты
+**First run:** press **Install** (Qclod installs Claude Code), then **Sign in** — a browser opens, Qclod notices the login by itself. Done.
 
-Кнопка «Агенты» в заголовке чата показывает фоновых агентов: граф или хронологию, ленту каждого. Агенту можно написать или остановить его.
+## 🔒 Account protection
 
-«Стоп» прерывает ход главного агента, фоновые агенты при этом работают дальше. Остановить их — «Остановить» у агента или «Остановить все» в диспетчере задач («Фоновые»).
-
-## Голосовой ввод
-
-Только на Windows, на Mac голоса пока нет.
-
-- Скачайте модель в настройках «Голос». По умолчанию — GigaAM v3. Whisper — точнее с английскими терминами (нужна видеокарта NVIDIA и Microsoft Visual C++ Runtime; если его нет, Qclod даст ссылку).
-- Ctrl+Пробел: удерживайте и говорите — или нажмите один раз, чтобы начать, и ещё раз, чтобы закончить. То же умеет кнопка с микрофоном в поле ввода.
-- Голос только вставляет текст в поле. Отправляете вы.
-
-## Серверы по SSH
-
-- Сервер добавляется из `~/.ssh/config` или вручную: «Новый чат на сервере» или настройки «Серверы». Вход по ключу или по паролю; пароль хранится в системном хранилище.
-- При первом подключении Qclod покажет отпечаток ключа сервера. Если отпечаток потом сменится, Qclod не подключится и скажет, что проверить.
-- Qclod ставит на сервер посредника в `~/.qclod/`. Агент работает в нём, даже когда ваш компьютер закрыт; при новом подключении чат продолжится с того же места. Чтобы посредник жил и после выхода из ssh, выполните на сервере один раз `sudo loginctl enable-linger <пользователь>` — Qclod подскажет.
-- Claude Code на сервере ставите вы сами. Войти в него можно из Qclod: «Войти» в панели серверного чата, затем ссылка и код.
-- Файлы сервера открываются в просмотрщике, @-упоминания ищут по файлам сервера, вложения загружаются на сервер. Кнопка «Терминал» в заголовке чата открывает терминал сервера.
-
-## Шаблоны
-
-Шаблон — готовый текст сообщения. Вставляется из списка «/» в поле ввода или из Ctrl+K; создать, изменить и удалить — «Шаблоны» в Ctrl+K, черновик можно сохранить как шаблон.
-
-«Собрать мои шаблоны»: Qclod читает только ваши собственные сообщения из истории Claude Code, отправляет их одним запросом в Claude через ваш Claude Code и предлагает шаблоны. Сами сообщения не сохраняются — только шаблоны, которые вы отметите.
-
-## Git
-
-Кнопка «Git» в заголовке чата показывает изменения в папке проекта: список файлов, diff, коммит отмеченных файлов. Работает и для проектов на сервере (нужен посредник Qclod 1.0 — иначе Qclod попросит его обновить).
-
-Веток, слияний, push и pull в Git-панели нет: это — в терминале или через агента.
-
-## Режимы разрешений
-
-Режим выбирается в строке под полем ввода:
-
-- «спрашивать» — агент спрашивает про каждое действие;
-- «принимать правки» — правки файлов без вопросов, команды — с вопросом;
-- «план» — только читает и предлагает план;
-- «авто-да» — агент спрашивает, а Qclod сам отвечает «разрешить». Сохранённые запреты действуют, вопросы и планы остаются за вами;
-- «классификатор» — решает модель Claude Code, если не уверена — спрашивает;
-- «только разрешённое» — всё, что не разрешено заранее, запрещено;
-- «без проверок» — после подтверждения агент ничего не спрашивает.
-
-## Ответы на запросы агента
-
-- Запрет можно объяснить: причину агент прочитает вместе с запретом.
-- «Разрешить до конца сессии» действует только в этом чате и только пока работает его агент: до «Начать заново», закрытия чата, перезапуска после сбоя или выхода из Qclod. На диск такое разрешение не пишется.
-- План можно отклонить с комментарием или поправить перед одобрением — агент выполнит поправленный план.
-- К выбранному варианту ответа на вопрос можно добавить комментарий.
-
-## Команды только для терминала
-
-Некоторые команды Claude Code (например, `/chrome`) работают только в терминале. Qclod скажет об этом и предложит кнопку «Открыть терминал»: откроется Claude Code в папке вкладки.
-
-## Обновления
-
-- Windows: установленный Qclod скачивает новые версии сам и предлагает перезапуститься.
-- Mac: Qclod покажет «Вышла версия…» со ссылкой на DMG; поставить — как в первый раз.
-- Портативный `Qclod.exe` сам не обновляется: скачайте его заново со страницы релизов.
-
-## Известные ограничения
-
-- Qclod для Linux нет; сервером может быть Linux x64 или arm64.
-- Голосового ввода на Mac нет.
-- У прошлых разговоров на сервере нет графа сабагентов — он есть у живых серверных чатов.
-- Нет подписи ни у установщика Windows, ни у приложения на Mac.
-
-## Как удалить
-
-- Windows: «Параметры → Приложения», найти Qclod и удалить.
-- Mac: перетащить Qclod из «Программ» в корзину; данные Qclod — в `~/Library/Application Support/Qclod`.
-
-Переписки остаются в Claude Code, Qclod их не хранит. Посредник на сервере удаляется вместе с папкой `~/.qclod/`.
-
-## Для разработки
+Inspired by [claude-cage](https://github.com/Lee-xeo/Claude-Cage), but without a VM: Qclod routes **only Claude Code** through its own tunnel and keeps everything else on your normal network.
 
 ```
+┌─────────────── your computer ───────────────┐
+│  claude (chats, login, terminal) ──┐         │
+│                                    ▼         │
+│                    127.0.0.1 proxy (sing-box)│──► Hysteria2 server ──► api.anthropic.com
+│  browser, other apps ──► normal network      │
+└──────────────────────────────────────────────┘
+```
+
+| Layer | What it does |
+|---|---|
+| **Single exit** | Every local `claude` process — chats, `claude auth login`, status/logout, “Open terminal” — gets the tunnel's proxy. Your own `HTTPS_PROXY` is stripped so it can't leak around it. |
+| **Fail-closed** | Tunnel down → Claude waits at a dead local proxy instead of going direct. |
+| **Exit-region check** | The exit IP's country and time zone are looked up *through the tunnel*. An exit in a region Anthropic does not serve is flagged; a country jump since last time is flagged too. |
+| **Time zone & locale** | Claude Code gets the exit region's `TZ` and an `en_US.UTF-8` locale, so what it reports matches where it appears to be. |
+| **Strict mode** | Kill-switch: no local Claude process starts at all without a configured, enabled tunnel, or through an exit in an unsupported region. Also disables Claude Code telemetry and error reporting. |
+
+Configure it in **Settings → VPN** (paste a `hysteria2://` link). The sidebar shows the exit country at all times.
+
+<p align="center">
+  <img src="docs/assets/screenshot-account-guard.png" width="760" alt="Settings → VPN: exit IP, country and time zone, region verdict, kill-switch state" />
+</p>
+
+## ⌨️ Shortcuts
+
+| Action | macOS | Windows |
+|---|---|---|
+| Search everything | `⌘K` | `Ctrl+K` |
+| New / close chat | `⌘T` / `⌘W` | `Ctrl+T` / `Ctrl+W` |
+| Next / previous chat | `⌃Tab` / `⌃⇧Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
+| Open side by side | `⌘⇧↩` | `Ctrl+Shift+Enter` |
+| Side panel / sidebar | `⌘\` / `⌘B` | `Ctrl+\` / `Ctrl+B` |
+| Past conversations | `⌘Y` | `Ctrl+H` |
+| Cycle permission mode | `⇧Tab` | `Shift+Tab` |
+| Settings | `⌘,` | `Ctrl+,` |
+
+<p align="center">
+  <img src="docs/assets/screenshot-palette.png" width="760" alt="The ⌘K palette: chats, projects, past conversations, files and actions" />
+</p>
+
+## 🏗 Architecture
+
+```mermaid
+flowchart LR
+  subgraph App["Qclod (Electron)"]
+    R["Renderer<br/>React + Zustand"] <-->|typed IPC| M["Main process"]
+    M --> S["AgentSession<br/>Claude Agent SDK"]
+    M --> V["VPN service<br/>sing-box"]
+    M --> H["SSH host manager"]
+  end
+  S -->|spawns| C["claude CLI"]
+  C -->|HTTPS_PROXY| V
+  H -->|ssh| D["qclod-relay daemon<br/>(Linux x64/arm64)"]
+  D --> C2["claude CLI on the server"]
+```
+
+| Path | What lives there |
+|---|---|
+| `src/main` | Electron main: sessions, tabs, accounts, VPN, SSH, git, files, updates |
+| `src/renderer` | The window: React components, design tokens (`styles/tokens.css`), palette, markdown |
+| `src/relay` | The server-side relay daemon, shipped as a single-executable Node app |
+| `src/core` | Platform-free logic shared by the app and the relay (autonomy, file index) |
+| `src/shared` | Types and pure helpers used on both sides of IPC |
+| `tests/` | `unit` (Vitest, ~3.5k tests), `e2e` (Playwright on the real window with a fake SDK), `integration` (real sshd loop) |
+
+## 🛠 Development
+
+Requirements: **Node 22+**, npm. Works from a Mac or a Windows machine.
+
+```bash
 npm ci
-npm run dev
-npm run dist        # Windows: установщик и портативный exe
-npm run dist:mac    # Mac: DMG arm64 (на Mac)
+npm run dev            # the app with hot reload
+npm run typecheck
+npx vitest run         # unit tests
+npm run test:e2e       # builds the e2e bundle, drives the real window against a fake SDK
 ```
 
-Выпуск: поднять `version` в `package.json`, сделать коммит, затем
+Every e2e run talks to a **fake Claude Agent SDK** (`tests/fixtures/fake-sdk`) — no account, no tokens, deterministic.
 
+**Writing on a Mac, shipping to Windows too:**
+
+- Every pull request and push to `main` runs `typecheck` + unit tests and the e2e suite on **macOS and Windows** (`.github/workflows/ci.yml`).
+- Push a branch named `ci/<anything>` to get full installers (`.exe` + `.dmg`) as workflow artifacts without publishing a release.
+- To click through the Windows build by hand on Apple Silicon, use Windows 11 ARM in Parallels/UTM — it runs the x64 installer through emulation.
+- Shortcuts in e2e use `ControlOrMeta+…`, so the same spec runs on both platforms.
+
+**Building installers:**
+
+```bash
+npm run dist           # Windows: NSIS installer + portable exe
+npm run dist:mac       # macOS: arm64 DMG (on a Mac)
 ```
-git tag vX.Y.Z
-git push --tags
-```
 
-Сборку и публикацию делает workflow `.github/workflows/release.yml`: посредник для серверов (`qclod-relay`, Linux x64 и arm64), затем Windows, затем Mac. Посредник кладётся в релиз раньше установщика.
+**Releasing:** bump `version` in `package.json`, commit, then `git tag vX.Y.Z && git push --tags`. The `release` workflow builds the relay (Linux x64/arm64), then Windows, then macOS, and publishes them in that order.
 
-Сборка до тега (push в `release/**` или `ci/**`) ничего не публикует: установщики и `.gz` посредника лежат в артефактах прогона. Чтобы такая сборка поставила посредник на сервер, положите файлы `qclod-relay-<версия>-linux-x64.gz` и `-arm64.gz` из артефактов в папку `relay` данных Qclod (`%APPDATA%\Qclod\relay\`, на Mac — `~/Library/Application Support/Qclod/relay/`): файл берётся оттуда, если его SHA-256 совпадает с манифестом сборки.
+## ⚠️ Known limitations
 
-Автор: SOJuse.
+- No Linux desktop build (a Linux server works fine over SSH).
+- Voice input is Windows-only for now.
+- Installers are not code-signed.
+
+## 🗑 Uninstall
+
+- **Windows:** *Settings → Apps → Qclod → Uninstall*.
+- **macOS:** move Qclod to the Trash; app data lives in `~/Library/Application Support/Qclod`.
+
+Conversations stay in Claude Code — Qclod does not keep its own copies. The server relay lives in `~/.qclod/`.
+
+---
+
+<div align="center">
+<sub>Built by <a href="https://github.com/SOJuse">SOJuse</a> · not affiliated with Anthropic</sub>
+</div>

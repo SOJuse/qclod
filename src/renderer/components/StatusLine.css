@@ -128,20 +128,30 @@
 }
 
 /*
- * Too narrow for everything: the least important parts go, in this order: the remote switch,
- * effort and mode, then the model. The panel holds the model; the context meter and a limit's
- * alert chip never go — in a split pane with its panel closed they are the only place left.
+ * Too narrow for everything. Words fold, controls never go: every switch here
+ * is the only place to change its setting, so a narrow pane gets icons with the
+ * value in the tooltip, never a missing control. First the meter's name and the
+ * chevrons, then model and effort shrink to their icons, then the permission
+ * mode and the remote state's word. The context meter and a limit's chip never
+ * go — in a split pane with its panel closed they are the only place left.
  */
-@container (max-width: 540px) {
-  .status-remote,
-  .status-group > .dropdown:has([data-testid='status-mode']),
-  .status-group > .dropdown:has([data-testid='status-effort']) {
+@container (max-width: 600px) {
+  .status-meter-name,
+  .status-group .dropdown-chevron {
     display: none;
   }
 }
 
-@container (max-width: 470px) {
-  .status-group > .dropdown:has([data-testid='status-model']) {
+@container (max-width: 540px) {
+  .status-group > .dropdown:has([data-testid='status-model']) .dropdown-value,
+  .status-group > .dropdown:has([data-testid='status-effort']) .dropdown-value {
+    display: none;
+  }
+}
+
+@container (max-width: 400px) {
+  .status-group > .dropdown:has([data-testid='status-mode']) .dropdown-value,
+  .status-remote > span {
     display: none;
   }
 }

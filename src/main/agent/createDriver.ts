@@ -38,12 +38,16 @@ export function createDriverFactory(
     relay?: DriverFactory
     /** 1.0.1: vpn — the proxy env of a new local Claude Code process; null — none. Server chats never get it. */
     localProxyEnv?: () => Promise<Record<string, string> | null>
+    /** Защита аккаунта: strict mode's reason not to start a local agent now; null — start it. */
+    localGuard?: () => string | null
   } = {}
 ): DriverFactory {
   const local = localDriverFactory()
   // Stage 6: a server chat's agent runs in its relay; nothing local is started for it.
   return async (options) => {
     if (!options.server) {
+      const refused = opts.localGuard?.() ?? null
+      if (refused) throw new Error(refused)
       const proxy = opts.localProxyEnv ? await opts.localProxyEnv() : null
       // Учётки: the chat's profile first, the VPN over it — every profile gets the same proxy.
       const base = profileEnv(options.env, options.configDir)

@@ -1,6 +1,8 @@
 .empty-tab {
   position: absolute;
-  inset: 0;
+  /* It ends where the dock begins (--dock-h, ChatPane): a question or a permission
+     card pinned over the input pushes the welcome up instead of lying on top of it. */
+  inset: 0 0 var(--dock-h, 0px);
   display: flex;
   align-items: center;
   justify-content: center;

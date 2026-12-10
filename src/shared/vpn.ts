@@ -22,8 +22,61 @@ export interface VpnCheck {
   error: string | null
 }
 
+/**
+ * Защита аккаунта: where the tunnel comes out, as a geo service sees it from
+ * inside the tunnel. Country and time zone are what Claude's servers see too.
+ */
+export interface VpnExit {
+  ip: string
+  /** ISO 3166-1 alpha-2, upper case. */
+  countryCode: string
+  country: string
+  /** IANA name (Europe/Berlin); null when the service did not say. */
+  timezone: string | null
+  at: number
+}
+
+/**
+ * ok — the exit is in a region Anthropic serves; blocked — it is not (an
+ * account used from there is the surest way to a ban); unknown — not checked
+ * yet or the geo services did not answer.
+ */
+export type ExitVerdict = 'ok' | 'blocked' | 'unknown'
+
+/**
+ * Exits Anthropic does not serve (https://www.anthropic.com/supported-countries):
+ * the ones a VPN client most often lands on by mistake. Not the whole list —
+ * a country missing here is not a promise it is served.
+ */
+export const BLOCKED_EXIT_COUNTRIES: readonly string[] = Object.freeze([
+  'RU', 'BY', 'CN', 'HK', 'MO', 'IR', 'KP', 'SY', 'CU', 'VE', 'AF', 'MM'
+])
+
+export function exitVerdictOf(exit: Pick<VpnExit, 'countryCode'> | null): ExitVerdict {
+  if (!exit || !/^[A-Z]{2}$/.test(exit.countryCode)) return 'unknown'
+  return BLOCKED_EXIT_COUNTRIES.includes(exit.countryCode) ? 'blocked' : 'ok'
+}
+
+/** Why Claude may not start in strict mode, in words; null — it may. */
+export type GuardReason = string | null
+
 export interface VpnView {
   status: VpnStatus
+  /**
+   * Строгий режим: without a working tunnel no local Claude Code process is
+   * started at all (chats, login, the terminal), so nothing ever leaves from
+   * the computer's own address.
+   */
+  strict: boolean
+  /** Claude Code gets TZ and LANG of the exit's region, not the computer's. */
+  alignLocale: boolean
+  /** The last verified exit, if any. */
+  exit: VpnExit | null
+  exitVerdict: ExitVerdict
+  /** The exit's country is not the one seen last time: Claude sees a jump. */
+  exitChanged: boolean
+  /** Strict mode refuses to start Claude now: the reason, or null. */
+  guard: GuardReason
   mode: VpnMode
   sitesState: VpnSitesState
   /** Why the sites are not on, or what they chain to (another VPN's proxy), in words. */

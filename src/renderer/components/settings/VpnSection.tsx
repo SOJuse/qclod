@@ -2,7 +2,7 @@
 // 1.0.3: the mode, «Проверить», a link from the clipboard, the sites one per row, the journal.
 import { X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { parseSites, type VpnCheck } from '../../../shared/vpn'
+import { parseSites, type VpnCheck, type VpnView } from '../../../shared/vpn'
 import { ipcReason, retryText, useSecondsUntil, useVpn, vpnActions, VPN_STATUS_TEXT } from '../../vpn/useVpn'
 import { sitesLine, VpnModeSwitch } from '../../vpn/VpnModeSwitch'
 import { Field, Group, Toggle } from './parts'
@@ -13,6 +13,70 @@ function checkText(c: VpnCheck): string {
   const parts = [`api.anthropic.com — ${c.anthropicMs ?? '—'} мс`, `адрес через VPN: ${c.tunnelIp ?? 'не узнать'}`]
   if (c.directIp) parts.push(`без VPN: ${c.directIp}`)
   return parts.join(' · ')
+}
+
+/** Защита аккаунта: the exit as Claude's servers see it, in one technical line. */
+export function exitLine(vpn: VpnView): string | null {
+  const e = vpn.exit
+  if (!e) return null
+  return [e.ip, `${e.countryCode} ${e.country !== e.countryCode ? e.country : ''}`.trim(), e.timezone ?? 'tz —'].join(' · ')
+}
+
+/**
+ * Защита аккаунта (по мотивам claude-cage): one exit for every local `claude`,
+ * checked for the region, the exit's clock, and a kill-switch that keeps
+ * Claude off the computer's own address.
+ */
+function AccountGuard({ vpn }: { vpn: VpnView }): JSX.Element {
+  const line = exitLine(vpn)
+  return (
+    <Group title="Защита аккаунта">
+      <dl className="guard-facts" data-testid="guard-facts">
+        <dt>выход</dt>
+        <dd data-testid="guard-exit" data-verdict={vpn.exitVerdict}>
+          {line ?? (vpn.status === 'connected' ? 'проверяется…' : 'нет — VPN не подключён')}
+        </dd>
+        <dt>регион</dt>
+        <dd className={`guard-verdict is-${vpn.exitVerdict}`} data-testid="guard-verdict">
+          {vpn.exitVerdict === 'ok' ? 'обслуживается Anthropic' : vpn.exitVerdict === 'blocked' ? 'НЕ обслуживается — риск бана' : '—'}
+        </dd>
+        <dt>kill-switch</dt>
+        <dd data-testid="guard-state">{vpn.strict ? (vpn.guard ? 'Claude заблокирован' : 'активен') : 'выключен'}</dd>
+      </dl>
+      {vpn.guard && (
+        <p className="settings-warning" data-testid="guard-reason">
+          {vpn.guard}
+        </p>
+      )}
+      {vpn.exitVerdict === 'blocked' && !vpn.strict && (
+        <p className="settings-warning" data-testid="guard-blocked">
+          Выход в регионе, который Anthropic не обслуживает. Смените сервер VPN или включите строгий режим.
+        </p>
+      )}
+      {vpn.exitChanged && (
+        <p className="settings-warning" data-testid="guard-jump">
+          Страна выхода сменилась с прошлого раза — для аккаунта это выглядит как перелёт. Держите один и тот же сервер.
+        </p>
+      )}
+      <Toggle
+        id="vpnStrict"
+        label="Строгий режим: без VPN Claude не запускается"
+        checked={vpn.strict}
+        onChange={(strict) => void vpnActions.setOptions({ strict })}
+      />
+      <Toggle
+        id="vpnAlignLocale"
+        label="Часовой пояс и локаль Claude — как у выхода"
+        checked={vpn.alignLocale}
+        onChange={(alignLocale) => void vpnActions.setOptions({ alignLocale })}
+      />
+      <p className="settings-hint">
+        Через туннель идут чаты, вход в учётки (`claude auth login`), их проверка и выход, «Открыть терминал». Строгий режим ещё
+        выключает телеметрию и отчёты об ошибках Claude Code и не даёт запустить его ни мимо туннеля, ни через выход в
+        необслуживаемом регионе. Браузер при входе идёт своим путём — для него режим «Claude + сайты».
+      </p>
+    </Group>
+  )
 }
 
 export function VpnSection(): JSX.Element {
@@ -71,6 +135,7 @@ export function VpnSection(): JSX.Element {
 
   return (
     <>
+      <AccountGuard vpn={vpn} />
       <Group>
         <p className="settings-hint">
           Claude Code (локальные чаты) ходит строго через этот туннель: без него он ждёт, а не идёт напрямую. Всё остальное на

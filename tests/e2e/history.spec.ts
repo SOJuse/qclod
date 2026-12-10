@@ -147,7 +147,7 @@ test('свёрнутый проект прячет чаты и прошлое; C
     await expect(sessions(win)).toHaveCount(0)
 
     // Task 7: Ctrl+H is the palette kept to the past conversations, not a fold.
-    await win.keyboard.press('Control+H')
+    await win.keyboard.press(process.platform === 'darwin' ? 'Meta+y' : 'Control+H')
     const palette = win.locator('[data-testid="action-palette"]')
     await expect(palette.locator('[data-testid="palette-scope"]')).toHaveText('Прошлые разговоры')
     await expect(palette.locator('[data-testid="action-item"][data-section="history"]')).toHaveCount(2)
@@ -168,7 +168,7 @@ test('Ctrl+H: поиск по прошлым — по названию и пер
     const query = palette.locator('[data-testid="action-query"]')
     const past = palette.locator('[data-testid="action-item"][data-section="history"]')
 
-    await win.keyboard.press('Control+H')
+    await win.keyboard.press(process.platform === 'darwin' ? 'Meta+y' : 'Control+H')
     await expect(query).toBeFocused()
     await query.fill('sdk')
     await expect(past).toHaveCount(1)
@@ -189,7 +189,7 @@ test('Ctrl+H: поиск по прошлым — по названию и пер
     await expect(palette.locator('[data-testid="action-item"][data-section="commands"]')).toHaveCount(8)
 
     // Ctrl+H on the open palette keeps it to the past ones again; Enter opens the chosen one in its own chat.
-    await win.keyboard.press('Control+H')
+    await win.keyboard.press(process.platform === 'darwin' ? 'Meta+y' : 'Control+H')
     await expect(palette.locator('[data-testid="palette-scope"]')).toHaveText('Прошлые разговоры')
     await query.fill('sdk')
     await expect(past).toHaveCount(1)
@@ -228,7 +228,7 @@ test('Ctrl+H, пока история читается или не прочит�
     await win.locator('[data-testid="composer-input"]').waitFor({ timeout: 15000 })
     const palette = win.locator('[data-testid="action-palette"]')
 
-    await win.keyboard.press('Control+H')
+    await win.keyboard.press(process.platform === 'darwin' ? 'Meta+y' : 'Control+H')
     await expect(palette.locator('[data-state="loading"]')).toContainText('Загружаю…')
     await expect(palette.locator('[data-state="empty"]')).toHaveCount(0)
 
@@ -331,8 +331,8 @@ test('пустая вкладка показывает папку, прошлы�
     await expect(empty).toBeVisible()
     await expect(empty.locator('[data-testid="empty-recent"]')).toHaveCount(2)
     await expect(empty).toContainText('Починка вставки файлов')
-    await expect(empty.locator('[data-testid="empty-tips"]')).toContainText('Ctrl+K')
-    await expect(empty.locator('[data-testid="empty-tips"]')).toContainText('Shift+Tab')
+    await expect(empty.locator('[data-testid="empty-tips"]')).toContainText(process.platform === 'darwin' ? '⌘K' : 'Ctrl+K')
+    await expect(empty.locator('[data-testid="empty-tips"]')).toContainText(process.platform === 'darwin' ? '⇧Tab' : 'Shift+Tab')
 
     await empty.locator('[data-testid="empty-recent"]').first().click()
     await expect(win.locator('[data-testid="tab"]')).toHaveCount(2, { timeout: 15000 })

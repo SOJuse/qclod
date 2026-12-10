@@ -18,7 +18,7 @@ describe('документы 1.0 (этап 7, задача 17)', () => {
   })
 
   test('README: Mac, SSH, голос, шаблоны, Git, «Остановить все»', () => {
-    const readme = read('README.md')
+    const readme = read('README.ru.md')
     for (const text of [
       'Открыть всё равно',
       'Конфиденциальность и безопасность',
@@ -33,7 +33,7 @@ describe('документы 1.0 (этап 7, задача 17)', () => {
   })
 
   test('README не предлагает Win+H как основной способ голоса', () => {
-    expect(read('README.md')).not.toContain('включает диктовку Windows')
+    expect(read('README.ru.md')).not.toContain('включает диктовку Windows')
   })
 
   test('«Что не вошло» в тексте релиза называет граф сабагентов', () => {

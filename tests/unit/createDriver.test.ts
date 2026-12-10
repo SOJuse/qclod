@@ -71,3 +71,19 @@ describe('driverChoice: тестовая сборка не запускает н
     expect(realDriver).not.toHaveBeenCalled()
   })
 })
+
+describe('createDriverFactory: защита аккаунта', () => {
+  test('строгий режим отказывает локальному агенту с причиной; серверный чат не трогает', async () => {
+    process.env['QCLOD_FAKE_SDK'] = FIXTURE
+    const env = vi.fn(async () => null)
+    const factory = createDriverFactory({ localProxyEnv: env, localGuard: () => 'Строгий режим: VPN выключен' })
+    await expect(
+      factory({ cwd: '/p', executablePath: '/bin/claude', canUseTool: async () => ({ behavior: 'allow' }) })
+    ).rejects.toThrow('Строгий режим: VPN выключен')
+    expect(env).not.toHaveBeenCalled()
+    const relay = vi.fn(async () => ({}) as never)
+    const remote = createDriverFactory({ relay, localGuard: () => 'нет' })
+    await remote({ cwd: '/p', executablePath: '', server: { hostId: 'h' } as never, canUseTool: async () => ({ behavior: 'allow' }) })
+    expect(relay).toHaveBeenCalledOnce()
+  })
+})

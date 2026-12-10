@@ -83,11 +83,16 @@ describe('иконка', () => {
 })
 
 describe('документы', () => {
-  test('README для друзей: ссылка на релизы, про SmartScreen, без почты', () => {
-    const readme = readFileSync(resolve(root, 'README.md'), 'utf8')
-    expect(readme).toContain('Выполнить в любом случае')
-    expect(readme).toContain('SOJuse/qclod/releases')
-    expect(readme).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i)
+  test('README для друзей: ссылка на релизы, про SmartScreen, без почты — по-русски и по-английски', () => {
+    const ru = readFileSync(resolve(root, 'README.ru.md'), 'utf8')
+    expect(ru).toContain('Выполнить в любом случае')
+    expect(ru).toContain('SOJuse/qclod/releases')
+    expect(ru).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i)
+    const en = readFileSync(resolve(root, 'README.md'), 'utf8')
+    expect(en).toContain('Run anyway')
+    expect(en).toContain('SOJuse/qclod/releases')
+    expect(en).toContain('README.ru.md')
+    expect(en).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i)
   })
   test('чек-лист описывает вход через claude auth login', () => {
     const list = readFileSync(resolve(root, 'docs/superpowers/checklists/release-smoke.md'), 'utf8')
@@ -202,7 +207,8 @@ describe('package.json: сценарии Mac', () => {
 
 describe('README: Qclod на Mac', () => {
   test('шаги установки, в том числе «Открыть всё равно» и xattr', () => {
-    const readme = read('README.md')
+    expect(read('README.md')).toContain('xattr -dr com.apple.quarantine /Applications/Qclod.app')
+    const readme = read('README.ru.md')
     expect(readme).toContain('## Qclod на Mac')
     expect(readme).toContain('«Открыть всё равно»')
     expect(readme).toContain('xattr -dr com.apple.quarantine /Applications/Qclod.app')

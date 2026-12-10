@@ -15,6 +15,24 @@ export function claudeProxyEnv(httpPort: number): Record<string, string> {
   }
 }
 
+/**
+ * Защита аккаунта, strict mode: Claude Code's own side traffic (telemetry,
+ * error reports) is turned off, so nothing but the API calls leaves the
+ * machine, and nothing that might not honour the proxy.
+ */
+export const QUIET_ENV: Readonly<Record<string, string>> = Object.freeze({
+  DISABLE_TELEMETRY: '1',
+  DISABLE_ERROR_REPORTING: '1'
+})
+
+/**
+ * The exit region's clock and an English locale for Claude Code: the date in
+ * its prompt and anything it reports carry the exit's zone, not the computer's.
+ */
+export function localeEnv(timezone: string | null): Record<string, string> {
+  return { LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', ...(timezone ? { TZ: timezone } : {}) }
+}
+
 /** process.env with the proxy over it; without a proxy — undefined (the SDK passes the app's own). */
 export function withProxyEnv(
   base: Record<string, string | undefined>,

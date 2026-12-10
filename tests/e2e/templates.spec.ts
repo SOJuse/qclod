@@ -57,7 +57,7 @@ test('Ctrl+K «Шаблоны» вставляет текст на место к
     await input.click()
     await input.fill('начало  конец')
     await input.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(7, 7))
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     await win.locator('[data-testid="action-query"]').fill('ревью ветки')
     const row = win.locator('[data-testid="action-item"][data-section="templates"]').first()
     await expect(row).toContainText('Ревью ветки')
@@ -76,7 +76,7 @@ test('менеджер: создать, увидеть в /, удалить; ч�
   try {
     const input = win.locator('[data-testid="composer-input"]')
     await input.click()
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     await win.locator('[data-testid="action-query"]').fill('Шаблоны')
     await win.locator('[data-testid="action-item"][data-section="commands"]', { hasText: /^Шаблоны$/ }).click()
     const manager = win.locator('[data-testid="template-manager"]')
@@ -98,7 +98,7 @@ test('менеджер: создать, увидеть в /, удалить; ч�
     await expect(win.locator('[data-testid="slash-item"]', { hasText: 'Объясни' })).toBeVisible()
     await input.fill('')
 
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     await win.locator('[data-testid="action-query"]').fill('Шаблоны')
     await win.locator('[data-testid="action-item"][data-section="commands"]', { hasText: /^Шаблоны$/ }).click()
     await manager.locator('[data-testid="tpl-item"]').click()
@@ -110,7 +110,7 @@ test('менеджер: создать, увидеть в /, удалить; ч�
 
     await input.click()
     await input.fill('мой черновик')
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     await win.locator('[data-testid="action-query"]').fill('черновик')
     await win.locator('[data-testid="action-item"]', { hasText: 'Сохранить черновик как шаблон' }).click()
     await expect(manager.locator('[data-testid="tpl-body"]')).toHaveValue('мой черновик')

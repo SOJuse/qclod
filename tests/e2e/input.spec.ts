@@ -443,7 +443,7 @@ test('черновик переживает поездку по истории: 
     }
     const draft = 'строка раз\nстрока два\nтретья'
     await input.fill(draft)
-    await input.press('Control+Home')
+    await input.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home')
     await input.press('ArrowRight')
     await input.press('ArrowRight')
     await input.press('ArrowUp')

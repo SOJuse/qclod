@@ -22,7 +22,7 @@ test('Ctrl+K находит фразу в прошлом разговоре и �
   const { app, win } = await launchQclod({ script: { steps: [] }, env: { CLAUDE_CONFIG_DIR: configDir } })
   try {
     await win.locator('[data-testid="composer-input"]').click()
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     await win.locator('[data-testid="action-query"]').fill(PHRASE)
     const rows = win.locator('[data-testid="action-item"][data-section="historyText"]')
     await expect(rows).toHaveCount(1)

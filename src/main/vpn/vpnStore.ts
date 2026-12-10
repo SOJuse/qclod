@@ -1,7 +1,7 @@
 // 1.0.1: vpn — vpn.json in userData. The link is kept sealed by the OS (safeStorage), never in the clear.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_VPN_SITES, parseSites, type VpnMode } from '../../shared/vpn'
+import { DEFAULT_VPN_SITES, parseSites, type VpnExit, type VpnMode } from '../../shared/vpn'
 import type { SavedProxy } from './systemProxy'
 
 export const VPN_FILE = 'vpn.json'
@@ -18,10 +18,40 @@ export interface VpnRecord {
   clientPid: number | null
   /** The SOCKS5 port for other apps, kept so Telegram's setup survives a restart. */
   socksPort: number | null
+  /** Защита аккаунта: no local Claude Code without a working, verified tunnel. */
+  strict: boolean
+  /** Claude Code gets the exit region's time zone and an English locale. */
+  alignLocale: boolean
+  /** The last verified exit, to notice a jump to another country. */
+  lastExit: VpnExit | null
 }
 
 export function defaultVpnRecord(): VpnRecord {
-  return { sealedLink: null, autoConnect: true, mode: 'claude', sites: [...DEFAULT_VPN_SITES], savedProxy: null, clientPid: null, socksPort: null }
+  return {
+    sealedLink: null,
+    autoConnect: true,
+    mode: 'claude',
+    sites: [...DEFAULT_VPN_SITES],
+    savedProxy: null,
+    clientPid: null,
+    socksPort: null,
+    strict: false,
+    alignLocale: true,
+    lastExit: null
+  }
+}
+
+function exitOf(v: unknown): VpnExit | null {
+  if (!v || typeof v !== 'object') return null
+  const o = v as Record<string, unknown>
+  if (typeof o['ip'] !== 'string' || typeof o['countryCode'] !== 'string' || !/^[A-Z]{2}$/.test(o['countryCode'])) return null
+  return {
+    ip: o['ip'],
+    countryCode: o['countryCode'],
+    country: typeof o['country'] === 'string' ? o['country'] : o['countryCode'],
+    timezone: typeof o['timezone'] === 'string' && o['timezone'] ? o['timezone'] : null,
+    at: typeof o['at'] === 'number' ? o['at'] : 0
+  }
 }
 
 function savedProxyOf(v: unknown): SavedProxy | null {
@@ -54,7 +84,10 @@ export function loadVpnRecord(dir: string): VpnRecord {
     socksPort:
       typeof o['socksPort'] === 'number' && Number.isInteger(o['socksPort']) && o['socksPort'] > 1023 && o['socksPort'] < 65536
         ? o['socksPort']
-        : null
+        : null,
+    strict: typeof o['strict'] === 'boolean' ? o['strict'] : d.strict,
+    alignLocale: typeof o['alignLocale'] === 'boolean' ? o['alignLocale'] : d.alignLocale,
+    lastExit: exitOf(o['lastExit'])
   }
 }
 

@@ -70,6 +70,13 @@
   color: var(--on-accent);
 }
 
+/* The one yes, not ready yet (nothing chosen): still the accent's frame, so the eye finds it. */
+.btn-primary:disabled {
+  border-color: var(--border-accent);
+  background: var(--accent-fill);
+  color: var(--text-dim);
+}
+
 /* A destructive answer: the frame and the icon carry the red, the label stays text. */
 .btn-danger {
   border-color: var(--critical-border);
@@ -85,10 +92,16 @@
   background: var(--critical-fill);
 }
 
-/* An icon or a quiet word: no frame until the pointer is on it. */
+/* A secondary action: a hairline frame and full-strength text, so it never sinks into the grey.
+   An icon alone (a sheet's close cross) stays frameless. */
 .btn-ghost {
-  border-color: transparent;
+  border-color: var(--border-strong);
   background: transparent;
+  color: var(--text);
+}
+
+.btn-ghost:has(> svg:only-child) {
+  border-color: transparent;
   color: var(--text-dim);
 }
 

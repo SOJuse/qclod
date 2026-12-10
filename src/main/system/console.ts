@@ -4,6 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { quoteArg } from '../setup/install'
+import { withProxyEnv } from '../vpn/proxyEnv'
 
 /** One word for a POSIX shell: single quotes, an inner quote written as quote, backslash, quote, quote. */
 export function shq(value: string): string {
@@ -16,6 +17,19 @@ export function shq(value: string): string {
  */
 export function macCommandFile(lines: string[]): string {
   return ['#!/bin/zsh', 'rm -f -- "$0"', ...lines, ''].join('\n')
+}
+
+const PROXY_NAMES = ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy', 'ALL_PROXY', 'all_proxy', 'NO_PROXY', 'no_proxy']
+
+/**
+ * Защита аккаунта: a Terminal window does not inherit Qclod's env, so the
+ * VPN's variables (proxy, zone, quiet) are set in the script itself, after
+ * clearing whatever proxy the person's shell had.
+ */
+export function macEnvLines(net: Record<string, string> | null): string[] {
+  if (!net) return []
+  const names = Object.keys(net).filter((k) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k))
+  return [`unset ${PROXY_NAMES.join(' ')}`, ...names.map((k) => `export ${k}=${shq(net[k]!)}`)]
 }
 
 /** The lines that start the agent interactively, in a folder (a Mac terminal). */
@@ -67,10 +81,12 @@ export function openAgentTerminal(
   agent: string,
   cwd: string,
   spawnFn: ConsoleSpawn = spawn,
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  /** Защита аккаунта: the VPN's env for the agent (vpnService.claudeEnv); null — none. */
+  net: Record<string, string> | null = null
 ): void {
   if (platform === 'darwin') {
-    openInMacTerminal(macCommandFile(macAgentLines(agent, cwd)), spawnFn)
+    openInMacTerminal(macCommandFile([...macEnvLines(net), ...macAgentLines(agent, cwd)]), spawnFn)
     return
   }
   const child = spawnFn(
@@ -81,7 +97,7 @@ export function openAgentTerminal(
       detached: true,
       windowsHide: false,
       windowsVerbatimArguments: true,
-      env: { ...process.env, [AGENT_LINE_VAR]: agentCommandLine(agent) }
+      env: { ...(withProxyEnv(process.env, net) ?? process.env), [AGENT_LINE_VAR]: agentCommandLine(agent) }
     }
   )
   child.on('error', (e) => console.warn('[terminal]', e.message))

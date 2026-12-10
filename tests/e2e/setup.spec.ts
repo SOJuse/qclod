@@ -51,6 +51,9 @@ test.afterEach(() => {
 function cleanMachine(): { env: Record<string, string>; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), 'qclod-clean-'))
   cleanDirs.push(dir)
+  // A Mac takes PATH from the login shell of HOME (core/shellEnv.ts) and looks in ~/.local/bin:
+  // an empty HOME and the system's own bin folders are a Mac without Claude Code.
+  if (process.platform === 'darwin') return { dir, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: dir, SHELL: '/bin/zsh' } }
   const windows = process.env['SystemRoot'] ?? 'C:\\Windows'
   return {
     dir,

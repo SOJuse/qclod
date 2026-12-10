@@ -38,7 +38,7 @@ function hashes(dir: string): Record<string, string> {
 
 async function openHarvest(win: Page): Promise<ReturnType<Page['locator']>> {
   await win.locator('[data-testid="composer-input"]').click()
-  await win.keyboard.press('Control+k')
+  await win.keyboard.press('ControlOrMeta+k')
   await win.locator('[data-testid="action-query"]').fill('Собрать мои')
   await win.locator('[data-testid="action-item"]', { hasText: 'Собрать мои шаблоны' }).click()
   const sheet = win.locator('[data-testid="harvest-sheet"]')

@@ -129,7 +129,7 @@ test('панель складывается хоткеем и помнит со�
     const win = await app.firstWindow()
     await expect(win.locator('[data-testid="side-panel"]')).toBeVisible({ timeout: 15000 })
 
-    await win.keyboard.press('Control+Backslash')
+    await win.keyboard.press('ControlOrMeta+Backslash')
     await expect(win.locator('[data-testid="side-panel"]')).toHaveCount(0)
 
     await win.locator('[data-testid="panel-open"]').click()
@@ -404,11 +404,11 @@ test('S2-R23: в широком сплите у каждой половины с
     // Ctrl+\ acts on the active half only: the right one, then the left one again.
     await right.locator('[data-testid="chat-header"]').click()
     await expect(right).toHaveClass(/is-focused/)
-    await win.keyboard.press('Control+Backslash')
+    await win.keyboard.press('ControlOrMeta+Backslash')
     await expect(rightPanel).toHaveCount(0)
     await expect(leftPanel).toHaveCount(0)
     await left.locator('[data-testid="chat-header"]').click()
-    await win.keyboard.press('Control+Backslash')
+    await win.keyboard.press('ControlOrMeta+Backslash')
     await expect(leftPanel).toHaveAttribute('data-mode', 'docked')
     await expect(rightPanel).toHaveCount(0)
 
@@ -428,12 +428,12 @@ test('S2-R23 (а): Esc закрывает выдвинутую панель то
     const leftPanel = left.locator('[data-testid="side-panel"]')
     const rightPanel = right.locator('[data-testid="side-panel"]')
     await expect(leftPanel).toHaveCount(0)
-    await win.keyboard.press('Control+Backslash')
+    await win.keyboard.press('ControlOrMeta+Backslash')
     await expect(leftPanel).toHaveAttribute('data-mode', 'drawer')
     // To the right half by the keyboard (a press there would fold the left drawer), and its drawer too.
     await win.keyboard.press('Control+Tab')
     await expect(right).toHaveClass(/is-focused/)
-    await win.keyboard.press('Control+Backslash')
+    await win.keyboard.press('ControlOrMeta+Backslash')
     await expect(rightPanel).toHaveAttribute('data-mode', 'drawer')
     await expect(leftPanel).toHaveAttribute('data-mode', 'drawer')
 

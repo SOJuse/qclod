@@ -75,7 +75,7 @@ const SCREENS: Screen[] = [
   {
     name: 'настройки',
     open: async (win) => {
-      await win.keyboard.press('Control+,')
+      await win.keyboard.press('ControlOrMeta+,')
       await expect(win.locator('[data-testid="setting-globalHotkey"]')).toBeVisible()
     }
   },
@@ -89,7 +89,7 @@ const SCREENS: Screen[] = [
   {
     name: 'палитра',
     open: async (win) => {
-      await win.keyboard.press('Control+k')
+      await win.keyboard.press('ControlOrMeta+k')
       await win.keyboard.press('ArrowDown')
       await expect(win.locator('.action-palette-item.is-selected')).toHaveCount(1)
     }
@@ -177,7 +177,7 @@ test('аудит контраста ловит слабый текст и счи
 test('«Сохранено» — цвет статуса у галочки, слова текстом', async () => {
   const { app, win } = await launchQclod()
   try {
-    await win.keyboard.press('Control+,')
+    await win.keyboard.press('ControlOrMeta+,')
     await win.locator('[data-testid="settings-nav-notifications"]').click()
     await win.locator('[data-testid="setting-soundEnabled"]').click()
     const saved = win.locator('[data-testid="settings-saved"]')
@@ -226,8 +226,8 @@ test('модальные окна — один лист', async () => {
   const { app, win } = await launchQclod({ env: HISTORY_ENV })
   try {
     const opens: Array<(w: Page) => Promise<void>> = [
-      (w) => w.keyboard.press('Control+,'),
-      (w) => w.keyboard.press('Control+k')
+      (w) => w.keyboard.press('ControlOrMeta+,'),
+      (w) => w.keyboard.press('ControlOrMeta+k')
     ]
     for (const open of opens) {
       await open(win)
@@ -512,14 +512,14 @@ test.describe('снимки для владельца', () => {
   })
   test('15 палитра Ctrl+K', async () => {
     await take('15-палитра', {}, async (win) => {
-      await win.keyboard.press('Control+k')
+      await win.keyboard.press('ControlOrMeta+k')
       await win.keyboard.press('ArrowDown')
       await expect(win.locator('.action-palette-item.is-selected')).toHaveCount(1)
     })
   })
   test('16 настройки', async () => {
     await take('16-настройки', {}, async (win) => {
-      await win.keyboard.press('Control+,')
+      await win.keyboard.press('ControlOrMeta+,')
       await expect(win.locator('[data-testid="setting-globalHotkey"]')).toBeVisible()
     })
   })
@@ -532,7 +532,7 @@ test.describe('снимки для владельца', () => {
       ]
     })
     await take('17-правила', { env: { QCLOD_USER_DATA: dir } }, async (win) => {
-      await win.keyboard.press('Control+,')
+      await win.keyboard.press('ControlOrMeta+,')
       await win.locator('[data-testid="settings-nav-permissions"]').click()
       const rules = win.locator('[data-testid="permission-rules"]')
       await expect(rules.locator('[data-testid="permission-rule"]')).toHaveCount(3)

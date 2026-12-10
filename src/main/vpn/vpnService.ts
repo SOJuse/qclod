@@ -13,7 +13,9 @@ import {
   DEFAULT_VPN_SITES,
   telegramProxyUrl,
   parseSites,
+  exitVerdictOf,
   type VpnCheck,
+  type VpnExit,
   type VpnMode,
   type VpnSitesState,
   type VpnStatus,
@@ -22,7 +24,8 @@ import {
 import type { SecretBox } from '../ssh/secretBox'
 import { linkSecrets, parseHy2Link, singBoxConfig, type Hy2Link, type LocalPorts } from './link'
 import { describeOther, PAC_PATH, pacScript, type OtherProxy } from './pac'
-import { backoffMs, claudeProxyEnv } from './proxyEnv'
+import { backoffMs, claudeProxyEnv, localeEnv, QUIET_ENV } from './proxyEnv'
+import { GEO_SERVICES, parseExitGeo } from './exitGeo'
 import type { SystemProxy } from './systemProxy'
 import { loadVpnRecord, saveVpnRecord, type VpnRecord } from './vpnStore'
 
@@ -47,6 +50,8 @@ export interface VpnDeps {
   /** The exit address through the local proxy, and Qclod's own (no tunnel). */
   ipThrough?(httpPort: number): Promise<string>
   ipDirect?(): Promise<string>
+  /** Защита аккаунта: the exit's country and zone, asked through the local proxy. */
+  exitThrough?(httpPort: number): Promise<VpnExit>
   freePort?(): Promise<number>
   /** Is this exact port free on 127.0.0.1 (for the fixed SOCKS5 port)? */
   portFree?(port: number): Promise<boolean>
@@ -61,6 +66,21 @@ export interface VpnDeps {
 
 /** «discard»: nothing listens on it locally — a request through it fails instead of going direct. */
 export const DEAD_PORT = 9
+
+/** Strict mode: how long a new Claude process waits for the exit check under way. */
+export const EXIT_WAIT_MS = 15_000
+
+/** Waits for `p`, but no longer than `ms`; never throws. */
+function settleWithin(p: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms)
+    if (typeof t === 'object' && t && 'unref' in t) (t as { unref(): void }).unref()
+    p.then(
+      () => (clearTimeout(t), resolve()),
+      () => (clearTimeout(t), resolve())
+    )
+  })
+}
 
 /** How often the tunnel is checked while up, and the system proxy watched. */
 export const PROBE_EVERY_MS = 30_000
@@ -215,6 +235,28 @@ export async function ipThroughProxy(httpPort: number): Promise<string> {
   return m[1]!
 }
 
+/**
+ * Защита аккаунта: the exit's country and time zone, asked from inside the
+ * tunnel — the services in turn until one gives an answer we trust.
+ */
+export async function exitThroughProxy(httpPort: number, now: () => number = Date.now): Promise<VpnExit> {
+  for (const s of GEO_SERVICES) {
+    try {
+      const r = await throughProxy(
+        httpPort,
+        s.host,
+        `GET ${s.path} HTTP/1.0\r\nHost: ${s.host}\r\nUser-Agent: curl/8.7.1\r\nAccept: application/json\r\nConnection: close\r\n\r\n`,
+        10000
+      )
+      const exit = parseExitGeo(r.body, now())
+      if (exit) return exit
+    } catch {
+      // The next service.
+    }
+  }
+  throw new Error('geo services did not answer')
+}
+
 /** Qclod's own address — directly or through another VPN, whatever the computer does. */
 export function ipDirect(): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -261,6 +303,10 @@ export class VpnService {
   /** Another program took the system proxy: ours is set again only by the person (the mode, «Подключить»). */
   private yielded = false
   private lastCheck: VpnCheck | null = null
+  /** Защита аккаунта: the exit verified in this connection (null until it is). */
+  private exit: VpnExit | null = null
+  private exitChanged = false
+  private exitLookup: Promise<void> | null = null
   private readonly journal: string[] = []
   private readonly setT: (fn: () => void, ms: number) => unknown
   private readonly clearT: (t: unknown) => void
@@ -288,6 +334,12 @@ export class VpnService {
     const link = this.link()
     return {
       status: this.status,
+      strict: this.rec.strict,
+      alignLocale: this.rec.alignLocale,
+      exit: this.exit,
+      exitVerdict: exitVerdictOf(this.exit),
+      exitChanged: this.exitChanged,
+      guard: this.guardReason(),
       mode: this.rec.mode,
       sitesState: this.sitesState,
       sitesNote: this.sitesNote,
@@ -356,8 +408,19 @@ export class VpnService {
     return this.view()
   }
 
-  setOptions(o: { autoConnect?: boolean; sites?: string[] | 'defaults'; mode?: VpnMode }): VpnView {
+  setOptions(o: {
+    autoConnect?: boolean
+    sites?: string[] | 'defaults'
+    mode?: VpnMode
+    strict?: boolean
+    alignLocale?: boolean
+  }): VpnView {
     if (typeof o.autoConnect === 'boolean') this.rec.autoConnect = o.autoConnect
+    if (typeof o.strict === 'boolean' && o.strict !== this.rec.strict) {
+      this.rec.strict = o.strict
+      this.note(o.strict ? 'Строгий режим включён: без проверенного туннеля Claude не запускается' : 'Строгий режим выключен')
+    }
+    if (typeof o.alignLocale === 'boolean') this.rec.alignLocale = o.alignLocale
     if (o.sites === 'defaults') this.rec.sites = [...DEFAULT_VPN_SITES]
     else if (o.sites) this.rec.sites = parseSites(o.sites)
     const modeChanged = o.mode !== undefined && o.mode !== this.rec.mode
@@ -378,10 +441,74 @@ export class VpnService {
    * our local proxy — even while the tunnel is down: Claude waits, it does not go direct.
    */
   async claudeEnv(): Promise<Record<string, string> | null> {
-    if (!this.enabled) return null
+    // Strict mode with the VPN off: a dead proxy, never the computer's own address.
+    if (!this.enabled) return this.rec.strict ? { ...claudeProxyEnv(DEAD_PORT), ...QUIET_ENV } : null
     await this.ensurePorts().catch(() => undefined)
+    // Strict mode waits for the exit check under way, so the first chat already gets its zone.
+    if (this.rec.strict && this.exitLookup) await settleWithin(this.exitLookup, EXIT_WAIT_MS)
+    const blocked = this.rec.strict && exitVerdictOf(this.exit) === 'blocked'
     // No port could be had: a proxy nobody listens on, so the agent cannot go around the tunnel.
-    return claudeProxyEnv(this.ports?.http ?? DEAD_PORT)
+    const port = blocked ? DEAD_PORT : (this.ports?.http ?? DEAD_PORT)
+    return {
+      ...claudeProxyEnv(port),
+      ...(this.rec.strict ? QUIET_ENV : {}),
+      ...(this.rec.alignLocale && this.exit ? localeEnv(this.exit.timezone) : {})
+    }
+  }
+
+  /**
+   * Strict mode: why a local Claude Code process may not start now; null — it may.
+   * Checked before a chat, a login or a terminal starts one (createDriver.ts, ipc.ts).
+   */
+  guardReason(): string | null {
+    if (!this.rec.strict) return null
+    if (!this.link()) return 'Строгий режим: VPN не настроен — вставьте ссылку в «Настройки → VPN» или выключите строгий режим'
+    if (!this.enabled) return 'Строгий режим: VPN выключен — Claude не запускается с адреса компьютера'
+    if (exitVerdictOf(this.exit) === 'blocked') {
+      return `Строгий режим: выход в ${this.exit!.country} (${this.exit!.countryCode}) — Anthropic не обслуживает этот регион`
+    }
+    return null
+  }
+
+  /** The exit's country and zone, through the tunnel; remembered, a jump to another country noted. */
+  private verifyExit(): Promise<void> {
+    if (!this.ports) return Promise.resolve()
+    if (this.exitLookup) return this.exitLookup
+    const port = this.ports.http
+    const run = (async (): Promise<void> => {
+      let exit: VpnExit | null = null
+      try {
+        exit = await (this.deps.exitThrough ?? ((p: number) => exitThroughProxy(p, this.now)))(port)
+      } catch {
+        exit = null
+      }
+      if (!this.enabled || this.ports?.http !== port) return
+      if (!exit) {
+        this.note('Не удалось узнать страну выхода: геосервисы не ответили через туннель')
+        this.changed()
+        return
+      }
+      const prev = this.rec.lastExit
+      this.exit = exit
+      this.exitChanged = prev !== null && prev.countryCode !== exit.countryCode
+      this.note(`Выход: ${exit.ip} · ${exit.country} (${exit.countryCode})${exit.timezone ? ` · ${exit.timezone}` : ''}`)
+      if (this.exitChanged) {
+        this.note(`Страна выхода сменилась: было ${prev!.countryCode}, стало ${exit.countryCode} — для аккаунта это выглядит как перелёт`)
+      }
+      if (exitVerdictOf(exit) === 'blocked') {
+        const what = `Выход в ${exit.country}: Anthropic не обслуживает этот регион`
+        this.note(this.rec.strict ? `${what} — Claude не запускается (строгий режим)` : `${what} — высокий риск бана`)
+        this.deps.log(`VPN: ${what}`)
+      }
+      this.rec.lastExit = exit
+      this.save()
+      this.changed()
+    })()
+    this.exitLookup = run
+    void run.finally(() => {
+      if (this.exitLookup === run) this.exitLookup = null
+    })
+    return run
   }
 
   // ---- lifecycle ----
@@ -421,6 +548,8 @@ export class VpnService {
     this.lastError = null
     this.wasConnected = false
     this.yielded = false
+    this.exit = null
+    this.exitChanged = false
     this.note(`Подключение к ${link.host}${link.hop ? ` (порты ${link.hop})` : `:${link.port}`}`)
     if (link.pinSHA256) this.note('В ссылке есть pinSHA256: sing-box его не понимает, сертификат проверяется обычным способом')
     try {
@@ -479,6 +608,8 @@ export class VpnService {
     this.sitesNote = null
     this.latencyMs = null
     this.retry = null
+    this.exit = null
+    this.exitChanged = false
     this.status = 'off'
     if (was) this.note('Отключено')
     this.changed()
@@ -617,6 +748,7 @@ export class VpnService {
       if (first) {
         this.note(`Туннель работает: api.anthropic.com за ${ms} мс`)
         void this.syncSites(false)
+        void this.verifyExit()
       }
       this.changed()
       this.probeTimer = this.setT(() => void this.probeNow(), PROBE_EVERY_MS)
@@ -664,6 +796,7 @@ export class VpnService {
     if (anthropicMs !== null) {
       this.latencyMs = anthropicMs
       if (this.status !== 'connected') void this.probeNow()
+      await this.verifyExit()
     }
     this.changed()
     return this.lastCheck

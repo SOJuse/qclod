@@ -15,6 +15,10 @@ export interface BaseIpcDeps {
   setSettings: (patch: Partial<AppSettings>) => AppSettings
   /** Called once the login watch sees the agent logged in. */
   onLoggedIn?: () => void
+  /** Защита аккаунта: strict mode's reason not to start a local `claude` now. */
+  agentGuard?: () => string | null
+  /** Защита аккаунта: the VPN's env for a local `claude` (proxy, zone); null — none. */
+  agentNetEnv?: () => Promise<Record<string, string> | null>
 }
 
 /** QCLOD_FAKE_AUTH: scripted answers of `claude auth status` (e2e only). */
@@ -87,14 +91,18 @@ export function registerBaseIpc(deps: BaseIpcDeps): void {
   // watches `claude auth status` and notices success by itself. The command
   // is ours, never the renderer's. Without an agent nothing opens and the
   // invoke rejects with the reason.
-  ipcMain.handle(CHANNELS.setupLogin, () => {
+  ipcMain.handle(CHANNELS.setupLogin, async () => {
     const agent = locateAgent(deps.getSettings().agentPath, process.env)
+    // Защита аккаунта: the login's token exchange leaves through the VPN too; strict mode refuses without it.
+    const refused = deps.agentGuard?.() ?? null
+    if (refused) throw new Error(refused)
+    const net = (await deps.agentNetEnv?.()) ?? null
     loginAgent = agent
     if (fakeAuth) {
       const g = globalThis as { __qclodLoginOpens?: string[] }
       ;(g.__qclodLoginOpens ??= []).push(agent)
     } else {
-      openLoginWindow(agent)
+      openLoginWindow(agent, undefined, process.platform, net)
     }
     login.start()
   })

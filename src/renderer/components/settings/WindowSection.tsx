@@ -4,8 +4,10 @@ import type { HotkeyRegistration } from '../../../shared/types'
 import { reasonOf, StateView } from '../../ui/StateView'
 import { Field, Group, retryIn, save, Toggle } from './parts'
 import type { SettingsSectionProps } from './types'
+import { currentPlatform, macAccelerator } from '../../app/shortcuts'
 
 export function WindowSection({ settings, patch }: SettingsSectionProps): JSX.Element {
+  const mac = currentPlatform() === 'darwin'
   const [hotkeyStatus, setHotkeyStatus] = useState<HotkeyRegistration | null>(null)
   const [hotkeyError, setHotkeyError] = useState<string | null>(null)
 
@@ -45,12 +47,18 @@ export function WindowSection({ settings, patch }: SettingsSectionProps): JSX.El
           </p>
         )
       )}
-      <Toggle
-        id="closeToTray"
-        label="Закрытие окна сворачивает в трей"
-        checked={settings.closeToTray}
-        onChange={(closeToTray) => save(patch, { closeToTray })}
-      />
+      <p className="settings-hint" data-testid="hotkey-preview">
+        {mac ? `${macAccelerator(settings.globalHotkey)} · ` : ''}формат Electron: CommandOrControl, Control, Alt, Shift и клавиша через «+»
+      </p>
+      {/* A Mac's red button always hides the window and ⌘Q quits (main/index.ts): no switch to offer there. */}
+      {!mac && (
+        <Toggle
+          id="closeToTray"
+          label="Закрытие окна сворачивает в трей"
+          checked={settings.closeToTray}
+          onChange={(closeToTray) => save(patch, { closeToTray })}
+        />
+      )}
     </Group>
   )
 }

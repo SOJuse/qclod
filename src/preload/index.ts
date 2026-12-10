@@ -383,7 +383,13 @@ const api = {
     setLink: (link: string): Promise<VpnView> => ipcRenderer.invoke(CHANNELS.vpnSetLink, link),
     /** 1.0.3: the link straight from the clipboard, read in main. */
     pasteLink: (): Promise<VpnView> => ipcRenderer.invoke(CHANNELS.vpnPasteLink),
-    setOptions: (o: { autoConnect?: boolean; sites?: string | string[] | 'defaults'; mode?: VpnMode }): Promise<VpnView> =>
+    setOptions: (o: {
+      autoConnect?: boolean
+      sites?: string | string[] | 'defaults'
+      mode?: VpnMode
+      strict?: boolean
+      alignLocale?: boolean
+    }): Promise<VpnView> =>
       ipcRenderer.invoke(CHANNELS.vpnSetOptions, o),
     connect: (): Promise<VpnView> => ipcRenderer.invoke(CHANNELS.vpnConnect),
     disconnect: (): Promise<VpnView> => ipcRenderer.invoke(CHANNELS.vpnDisconnect),

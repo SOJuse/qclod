@@ -1,6 +1,6 @@
-import { SquarePen } from 'lucide-react'
+import { Search, SquarePen } from 'lucide-react'
 import { useState } from 'react'
-import { hint } from '../../app/shortcuts'
+import { actionKeys, hint } from '../../app/shortcuts'
 import type { SidebarProject } from '../../chat/sidebarModel'
 import type { SessionSummary, TabId } from '../../../shared/types'
 import { PAST_FIRST, PAST_STEP, ProjectGroup } from './ProjectGroup'
@@ -28,6 +28,8 @@ export interface SidebarProps {
   onMore?: (cwd: string) => void
   /** 1.0.1: vpn — «Настройки VPN» from the row at the foot. Without it there is no row. */
   onOpenVpnSettings?: () => void
+  /** The ⌘K / Ctrl+K window, from a field-like row at the top: the one search, in sight. */
+  onOpenSearch?: () => void
 }
 
 /**
@@ -48,7 +50,8 @@ export function Sidebar({
   onRetryPast,
   onMore,
   onNewServerChat,
-  onOpenVpnSettings
+  onOpenVpnSettings,
+  onOpenSearch
 }: SidebarProps): JSX.Element {
   /** How many past conversations each project shows, by project key; PAST_FIRST until «Показать ещё». */
   const [shown, setShown] = useState<Record<string, number>>({})
@@ -68,6 +71,19 @@ export function Sidebar({
           <SquarePen size={14} aria-hidden="true" />
           Новый чат
         </button>
+        {onOpenSearch && (
+          <button
+            type="button"
+            className="sidebar-search"
+            data-testid="sidebar-search"
+            title={hint('Поиск: чаты, проекты, история, файлы, шаблоны, действия', 'actions')}
+            onClick={onOpenSearch}
+          >
+            <Search size={14} aria-hidden="true" />
+            <span className="sidebar-search-text">Поиск</span>
+            <kbd className="sidebar-search-keys">{actionKeys('actions')}</kbd>
+          </button>
+        )}
         {onNewServerChat && (
           <div className="sidebar-where" role="radiogroup" aria-label="Где новый чат">
             <button

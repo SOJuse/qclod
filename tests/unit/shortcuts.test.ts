@@ -195,3 +195,13 @@ describe('resolveAppShortcut на Mac', () => {
     expect(resolveAppShortcut(key({ key: '9', code: 'Digit9', metaKey: true }), 'darwin')).toEqual({ id: 'tabAt', index: 8 })
   })
 })
+
+describe('macAccelerator: an Electron accelerator as a Mac shows keys', () => {
+  test('modifiers become glyphs, a letter upper case, Space stays a word', async () => {
+    const { macAccelerator } = await import('../../src/renderer/app/shortcuts')
+    expect(macAccelerator('Control+Shift+Space')).toBe('⌃⇧Space')
+    expect(macAccelerator('CommandOrControl+Alt+k')).toBe('⌘⌥K')
+    expect(macAccelerator(' Cmd + Shift + F5 ')).toBe('⌘⇧F5')
+    expect(macAccelerator('')).toBe('')
+  })
+})

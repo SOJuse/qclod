@@ -37,10 +37,12 @@ test('проза — Inter, код — Geist Mono с кириллицей, шр�
 
     const family = (sel: string): Promise<string> =>
       row.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily)
-    expect(await family('.md-p')).toMatch(/^"?Inter Variable/)
+    // A Mac uses its own face for prose (tokens.css); elsewhere it is Inter.
+    const ui = process.platform === 'darwin' ? /^-apple-system/ : /^"?Inter Variable/
+    expect(await family('.md-p')).toMatch(ui)
     expect(await family('.md-code')).toMatch(/^"?Geist Mono Variable/)
     expect(await family('.md-pre code')).toMatch(/^"?Geist Mono Variable/)
-    expect(await family('.md-codeblock-lang')).toMatch(/^"?Inter Variable/)
+    expect(await family('.md-codeblock-lang')).toMatch(ui)
 
     expect(
       await win.evaluate(async () => {
@@ -194,7 +196,7 @@ const SCREENS: { where: string; open: (win: Page) => Promise<void>; sheet?: stri
   {
     where: 'настройки',
     open: async (win) => {
-      await win.keyboard.press('Control+,')
+      await win.keyboard.press('ControlOrMeta+,')
       await expect(win.locator('[data-testid="settings"]')).toBeVisible()
     },
     sheet: '.settings',
@@ -204,7 +206,7 @@ const SCREENS: { where: string; open: (win: Page) => Promise<void>; sheet?: stri
     where: 'палитра',
     // One field; the list follows it by aria-activedescendant. Tab stays put.
     open: async (win) => {
-      await win.keyboard.press('Control+k')
+      await win.keyboard.press('ControlOrMeta+k')
       await expect(win.locator('[data-testid="action-palette"]')).toBeVisible()
     },
     sheet: '.action-palette',
@@ -239,7 +241,7 @@ for (const { where, open, sheet, minStops } of SCREENS) {
 test('в палитре выбранная строка — заливка наведения и полоса акцента слева', async () => {
   const { app, win } = await launchQclod()
   try {
-    await win.keyboard.press('Control+k')
+    await win.keyboard.press('ControlOrMeta+k')
     await win.keyboard.press('ArrowDown')
     const row = win.locator('.action-palette-item.is-selected')
     await expect(row).toHaveCount(1)

@@ -116,7 +116,12 @@ export function createVpnService(opts: {
           binaryExists: () => true,
           probe: async () => 42,
           ipThrough: async () => '203.0.113.7',
-          ipDirect: async () => '198.51.100.2'
+          ipDirect: async () => '198.51.100.2',
+          // QCLOD_FAKE_VPN_EXIT=RU plays an exit Anthropic does not serve.
+          exitThrough: async () =>
+            process.env['QCLOD_FAKE_VPN_EXIT'] === 'RU'
+              ? { ip: '192.0.2.9', countryCode: 'RU', country: 'Russia', timezone: 'Europe/Moscow', at: Date.now() }
+              : { ip: '203.0.113.7', countryCode: 'DE', country: 'Germany', timezone: 'Europe/Berlin', at: Date.now() }
         }
       : {}),
     killOrphan,

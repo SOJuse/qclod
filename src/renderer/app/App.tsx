@@ -863,6 +863,7 @@ export function App(): JSX.Element {
               setSettingsSection('vpn')
               setSettingsOpen(true)
             }}
+            onOpenSearch={() => togglePalette()}
           />
         )}
         <SplitView

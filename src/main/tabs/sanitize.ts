@@ -642,11 +642,22 @@ export function sanitizeVpnLink(value: unknown): string | null {
 }
 
 /** «Подключаться при запуске», «Сайты через VPN» and the mode; anything else is dropped. */
-export function sanitizeVpnOptions(value: unknown): { autoConnect?: boolean; sites?: string[] | 'defaults'; mode?: 'claude' | 'sites' } {
+export interface VpnOptionsPatch {
+  autoConnect?: boolean
+  sites?: string[] | 'defaults'
+  mode?: 'claude' | 'sites'
+  /** Защита аккаунта. */
+  strict?: boolean
+  alignLocale?: boolean
+}
+
+export function sanitizeVpnOptions(value: unknown): VpnOptionsPatch {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const o = value as Record<string, unknown>
-  const out: { autoConnect?: boolean; sites?: string[] | 'defaults'; mode?: 'claude' | 'sites' } = {}
+  const out: VpnOptionsPatch = {}
   if (typeof o['autoConnect'] === 'boolean') out.autoConnect = o['autoConnect']
+  if (typeof o['strict'] === 'boolean') out.strict = o['strict']
+  if (typeof o['alignLocale'] === 'boolean') out.alignLocale = o['alignLocale']
   // 1.0.3: «Только Claude» / «Claude + сайты»
   if (o['mode'] === 'claude' || o['mode'] === 'sites') out.mode = o['mode']
   if (o['sites'] === 'defaults') out.sites = 'defaults'

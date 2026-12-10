@@ -128,12 +128,12 @@
 }
 
 /*
- * Too narrow for everything. The permission mode never goes: it decides what the
- * agent may do without asking, so it is the last thing to hide. What folds first
- * is words, not controls: the meter's name and the chevrons, then model and effort
- * shrink to their icons (the value stays in the tooltip), then the remote switch
- * and effort go. The context meter and a limit's chip never go — in a split pane
- * with its panel closed they are the only place left.
+ * Too narrow for everything. Words fold, controls never go: every switch here
+ * is the only place to change its setting, so a narrow pane gets icons with the
+ * value in the tooltip, never a missing control. First the meter's name and the
+ * chevrons, then model and effort shrink to their icons, then the permission
+ * mode and the remote state's word. The context meter and a limit's chip never
+ * go — in a split pane with its panel closed they are the only place left.
  */
 @container (max-width: 600px) {
   .status-meter-name,
@@ -149,15 +149,9 @@
   }
 }
 
-@container (max-width: 470px) {
-  .status-remote,
-  .status-group > .dropdown:has([data-testid='status-effort']) {
-    display: none;
-  }
-}
-
 @container (max-width: 400px) {
-  .status-group > .dropdown:has([data-testid='status-model']) {
+  .status-group > .dropdown:has([data-testid='status-mode']) .dropdown-value,
+  .status-remote > span {
     display: none;
   }
 }

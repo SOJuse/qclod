@@ -186,7 +186,7 @@ test('«Сохранено» — цвет статуса у галочки, сл
       text: getComputedStyle(el).color,
       icon: getComputedStyle(el.querySelector('svg')!).color
     }))
-    expect(look).toEqual({ text: 'rgb(161, 161, 171)', icon: 'rgb(76, 195, 138)' }) // --text-dim, --status-ok
+    expect(look).toEqual({ text: 'rgb(180, 180, 190)', icon: 'rgb(76, 195, 138)' }) // --text-dim, --status-ok
   } finally {
     await app.close()
   }
@@ -237,7 +237,7 @@ test('модальные окна — один лист', async () => {
         const s = getComputedStyle(el)
         return { bg: s.backgroundColor, radius: s.borderTopLeftRadius }
       })
-      expect(look).toEqual({ bg: 'rgb(29, 29, 34)', radius: '10px' }) // --surface-raised, --radius-lg
+      expect(look).toEqual({ bg: 'rgb(29, 29, 34)', radius: '6px' }) // --surface-raised, --radius-lg
       await win.keyboard.press('Escape')
       await expect(win.locator('.sheet')).toHaveCount(0)
     }

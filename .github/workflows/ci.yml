@@ -31,7 +31,11 @@ jobs:
       # will not do); the runner has none.
       - name: Claude Code (Windows)
         if: runner.os == 'Windows'
-        run: npm install -g @anthropic-ai/claude-code
+        # Into %APPDATA%\npm, where npm puts it on a person's machine (the
+        # runner's own npm prefix is elsewhere), and on PATH.
+        run: |
+          npm install -g --prefix "$env:APPDATA\npm" @anthropic-ai/claude-code
+          "$env:APPDATA\npm" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - run: npm run typecheck
       - run: npx vitest run
   # The window itself, against the fake SDK: the e2e build on the runner, the
@@ -52,7 +56,11 @@ jobs:
       - run: npm ci
       - name: Claude Code (Windows; the agent itself is the fake SDK)
         if: runner.os == 'Windows'
-        run: npm install -g @anthropic-ai/claude-code
+        # Into %APPDATA%\npm, where npm puts it on a person's machine (the
+        # runner's own npm prefix is elsewhere), and on PATH.
+        run: |
+          npm install -g --prefix "$env:APPDATA\npm" @anthropic-ai/claude-code
+          "$env:APPDATA\npm" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: a stand-in claude on PATH (the agent itself is the fake SDK)
         if: runner.os == 'macOS'
         run: |

@@ -6,12 +6,19 @@
 .tool-card {
   --cat: var(--cat-other);
   margin: var(--space-1) 0;
-  border: 1px solid var(--border);
+  /* A line of the journal, not a card: only the category rule shows until it is opened. */
+  border: 1px solid transparent;
   border-left: var(--rule-category) solid var(--cat);
   border-radius: var(--radius-sm);
-  background: var(--surface-raised);
+  background: transparent;
   font-size: var(--text-md);
   color: var(--text);
+}
+
+.tool-card[open] {
+  border-color: var(--border);
+  border-left-color: var(--cat);
+  background: var(--surface);
 }
 
 .tool-card[data-category='read'] { --cat: var(--cat-read); }

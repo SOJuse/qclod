@@ -113,6 +113,82 @@ describe('TemplateLibrary', () => {
     expect(existsSync(`${file()}.bad`)).toBe(false)
   })
 
+  test('файл до 1.1.0 читается как был: без стартовых полей', () => {
+    const old = { id: 'a', title: 'Старый', body: 'текст', origin: 'harvest', createdAt: 1, updatedAt: 2 }
+    writeFileSync(file(), JSON.stringify({ version: 1, templates: [old] }), 'utf8')
+    expect(loadTemplates(dir)).toEqual([old])
+    const lib = new TemplateLibrary(dir, deps)
+    lib.save({ title: 'Новый', body: 'ещё' })
+    const stored = JSON.parse(readFileSync(file(), 'utf8'))
+    expect(stored.templates[0]).toEqual(old)
+    expect(existsSync(`${file()}.bad`)).toBe(false)
+  })
+
+  test('стартовые поля из файла: лишнее отброшено, проектов не больше предела, шаблон остаётся', () => {
+    const base = { title: 'Т', body: 'текст', origin: 'manual', createdAt: 1, updatedAt: 2 }
+    const many = Array.from({ length: TEMPLATE_LIMITS.projects + 20 }, (_v, i) => `c:\\p${i}`)
+    writeFileSync(
+      file(),
+      JSON.stringify({
+        version: 1,
+        templates: [
+          { ...base, id: 'a', starter: true, projects: ['c:\\a', 'c:\\a', 42, '', 'x'.repeat(2000)], order: 3, чужое: 1 },
+          { ...base, id: 'b', starter: 'да', projects: ['c:\\b'], order: 1 },
+          { ...base, id: 'c', starter: true, projects: 'c:\\c', order: 'первый' },
+          { ...base, id: 'd', starter: true, projects: many },
+          { ...base, id: 'e', projects: ['c:\\e'], order: 5 }
+        ]
+      }),
+      'utf8'
+    )
+    const byId = new Map(loadTemplates(dir).map((t) => [t.id, t]))
+    expect(byId.get('a')).toEqual({ ...base, id: 'a', starter: true, projects: ['c:\\a'], order: 3 })
+    // Not `true` — not a starter, and its projects and place mean nothing.
+    expect(byId.get('b')).toEqual({ ...base, id: 'b' })
+    expect(byId.get('c')).toEqual({ ...base, id: 'c', starter: true })
+    expect(byId.get('d')!.projects).toHaveLength(TEMPLATE_LIMITS.projects)
+    expect(byId.get('e')).toEqual({ ...base, id: 'e' })
+  })
+
+  test('стартовый: новый встаёт последним, порядок и проекты переживают перезагрузку', () => {
+    const lib = new TemplateLibrary(dir, deps)
+    const a = lib.save({ title: 'А', body: 'раз', starter: true })!
+    const b = lib.save({ title: 'Б', body: 'два', starter: true, projects: ['c:\\work\\app'] })!
+    const plain = lib.save({ title: 'В', body: 'три' })!
+    expect(a).toMatchObject({ starter: true, order: 0 })
+    expect(a.projects).toBeUndefined()
+    expect(b).toMatchObject({ starter: true, order: 1, projects: ['c:\\work\\app'] })
+    expect(plain.starter).toBeUndefined()
+    expect(plain.order).toBeUndefined()
+
+    const again = new TemplateLibrary(dir, deps).list()
+    expect(again.find((t) => t.id === b.id)).toEqual(b)
+  })
+
+  test('правка без стартовых полей их не трогает; starter: false снимает кнопку целиком', () => {
+    const lib = new TemplateLibrary(dir, deps)
+    const a = lib.save({ title: 'А', body: 'раз', starter: true, projects: ['p1'] })!
+    clock = 2000
+    const renamed = lib.save({ id: a.id, title: 'А2', body: 'раз' })!
+    expect(renamed).toMatchObject({ starter: true, projects: ['p1'], order: 0, updatedAt: 2000 })
+
+    // «Во всех проектах»: an empty list.
+    const everywhere = lib.save({ id: a.id, title: 'А2', body: 'раз', projects: [] })!
+    expect(everywhere.starter).toBe(true)
+    expect(everywhere.projects).toBeUndefined()
+
+    const off = lib.save({ id: a.id, title: 'А2', body: 'раз', starter: false })!
+    expect(off).toEqual({ id: a.id, title: 'А2', body: 'раз', origin: 'manual', createdAt: 1000, updatedAt: 2000 })
+  })
+
+  test('смена места — не правка: updatedAt прежний', () => {
+    const lib = new TemplateLibrary(dir, deps)
+    const a = lib.save({ title: 'А', body: 'раз', starter: true })!
+    clock = 9000
+    const moved = lib.save({ id: a.id, title: 'А', body: 'раз', order: 7 })!
+    expect(moved).toMatchObject({ order: 7, updatedAt: 1000 })
+  })
+
   test('remove и onChange', () => {
     const lib = new TemplateLibrary(dir, deps)
     const seen: number[] = []

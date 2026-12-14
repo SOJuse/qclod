@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resumedSession, writeTranscript } from '../fixtures/transcript.mjs'
@@ -46,11 +46,18 @@ function withoutRealAgent(env: Record<string, string | undefined>): Record<strin
   return out as Record<string, string>
 }
 
+/**
+ * `settings`: what the profile's settings.json starts with. 1.1.0 hides the past
+ * rows by default («Прошлые чаты в боковой панели»); the tests about them start
+ * with the switch on, as the settings screen would leave it.
+ */
 async function launch(
   history: unknown,
-  extraEnv: Record<string, string> = {}
+  extraEnv: Record<string, string> = {},
+  settings: Record<string, unknown> = { sidebarPast: true }
 ): Promise<{ app: ElectronApplication; profile: string }> {
   const profile = mkdtempSync(join(tmpdir(), 'qclod-history-'))
+  writeFileSync(join(profile, 'settings.json'), JSON.stringify(settings), 'utf8')
   const app = await electron.launch({
     args: ['.'],
     env: withoutRealAgent({
@@ -96,6 +103,44 @@ test('прошлые сессии видны в боковой панели по
     await expect(sessions(win).nth(1)).toContainText('Переезд на SDK')
     await expect(sessions(win).first().locator('.past-when')).not.toHaveText(/\d{5,}/)
     await expect(sessions(win).first().locator('.past-when')).not.toHaveText('')
+  } finally {
+    await close(app, profile)
+  }
+})
+
+test('1.1.0: по умолчанию прошлых в боковой панели нет; меню проекта и настройка их показывают, Ctrl+H находит всегда', async () => {
+  const { app, profile } = await launch(HISTORY, {}, {})
+  try {
+    const win = await app.firstWindow()
+    await win.locator('[data-testid="composer-input"]').waitFor({ timeout: 15000 })
+    await expect(tabs(win)).toHaveCount(1)
+    await expect(win.locator('[data-testid="empty-tips"]')).toBeVisible()
+    await expect(win.locator('[data-testid="sidebar-past-head"]')).toHaveCount(0)
+    await expect(sessions(win)).toHaveCount(0)
+
+    // The search still finds them.
+    await win.keyboard.press(process.platform === 'darwin' ? 'Meta+y' : 'Control+H')
+    const palette = win.locator('[data-testid="action-palette"]')
+    await expect(palette.locator('[data-testid="action-item"][data-section="history"]')).toHaveCount(2, { timeout: 10000 })
+    await win.keyboard.press('Escape')
+    await expect(palette).toHaveCount(0)
+    await expect(sessions(win)).toHaveCount(0)
+
+    // The project's «…» turns them on, and off again.
+    await firstProject(win).hover()
+    await firstProject(win).locator('[data-testid="project-menu"]').click()
+    const menu = win.locator('[data-testid="sidebar-menu"]')
+    await expect(menu.locator('[data-id="past"]')).toHaveText('Показать прошлые чаты')
+    await menu.locator('[data-id="past"]').click()
+    await expect(win.locator('[data-testid="sidebar-past-head"]')).toHaveText('Прошлые')
+    await expect(sessions(win)).toHaveCount(2)
+
+    await firstProject(win).hover()
+    await firstProject(win).locator('[data-testid="project-menu"]').click()
+    await expect(menu.locator('[data-id="past"]')).toHaveText('Скрыть прошлые чаты')
+    await menu.locator('[data-id="past"]').click()
+    await expect(sessions(win)).toHaveCount(0)
+    await expect(win.locator('[data-testid="sidebar-past-head"]')).toHaveCount(0)
   } finally {
     await close(app, profile)
   }

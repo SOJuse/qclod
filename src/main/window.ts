@@ -1,13 +1,17 @@
-import { BrowserWindow, shell, type BrowserWindowConstructorOptions, type WebContents } from 'electron'
+import { BrowserWindow, type BrowserWindowConstructorOptions, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { WINDOW_BG } from '../shared/theme'
 import { isSafeExternalUrl, makeNavigationGuard } from './security'
+import { openWebLink } from './browser/links'
+import { hardenViewerPage, isViewerPage } from './browser/pageGuard'
 import type { ErrorEntry } from './system/errorLog'
 import type { FallbackReason } from '../shared/fallbackReason'
 
 export const RENDERER_ENTRY = join(__dirname, '../renderer/index.html')
 /** The static page for a window that will not start: no React, no renderer bundle (fallback.html). */
 export const FALLBACK_ENTRY = join(__dirname, '../renderer/fallback.html')
+/** 1.1.0: the toolbar page of «Просмотр» (browser/viewer.ts); the web page itself is a view of its own under it. */
+export const BROWSER_ENTRY = join(__dirname, '../renderer/browser.html')
 
 /**
  * e2e only: the window is real but lives off every screen, out of the taskbar,
@@ -60,16 +64,24 @@ export function createMainWindow(): BrowserWindow {
 }
 
 export function hardenWebContents(contents: WebContents): void {
+  // 1.1.0: a page of «Просмотр» is the web, by design: its own rules (browser/pageGuard.ts),
+  // http(s) only. Known by its session partition, so nothing else can pass for one.
+  if (isViewerPage(contents)) {
+    hardenViewerPage(contents)
+    return
+  }
+
   const mayNavigateTo = makeNavigationGuard(
     process.env['ELECTRON_RENDERER_URL'],
-    [RENDERER_ENTRY, FALLBACK_ENTRY]
+    [RENDERER_ENTRY, FALLBACK_ENTRY, BROWSER_ENTRY]
   )
 
-  // External links open in the user's browser — and only if they are plain web
-  // URLs. Anything else (file:, javascript:, a registered protocol handler)
-  // is dropped rather than handed to the OS.
+  // External links open where the setting says — the browser or «Просмотр»
+  // (browser/links.ts) — and only if they are plain web URLs. Anything else
+  // (file:, javascript:, a registered protocol handler) is dropped rather
+  // than handed to the OS.
   contents.setWindowOpenHandler(({ url }) => {
-    if (isSafeExternalUrl(url)) void shell.openExternal(url)
+    if (isSafeExternalUrl(url)) void openWebLink(url).catch(() => undefined)
     return { action: 'deny' }
   })
 

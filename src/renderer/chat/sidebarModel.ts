@@ -75,6 +75,32 @@ export function chatOrder(sidebar: SidebarProject[]): TabId[] {
 }
 
 /**
+ * Where a row goes when it is moved one step up (-1) or down (1) in `order`:
+ * the row it lands before, null — the last place, undefined — nowhere (it is
+ * at that end already, or not in the list).
+ */
+export function stepBefore<T>(order: readonly T[], item: T, step: -1 | 1): T | null | undefined {
+  const at = order.indexOf(item)
+  if (at === -1) return undefined
+  if (step === -1) return at === 0 ? undefined : order[at - 1]
+  if (at === order.length - 1) return undefined
+  return order[at + 2] ?? null
+}
+
+/**
+ * Where a dragged row lands when let go over `over`, on its upper half or its
+ * lower one (`after`): the row it lands before, null — the last place,
+ * undefined — where it already is, or a row that is not in the list.
+ */
+export function dropBefore<T>(order: readonly T[], dragged: T, over: T, after: boolean): T | null | undefined {
+  const from = order.indexOf(dragged)
+  const at = order.indexOf(over)
+  if (from === -1 || at === -1) return undefined
+  const before = after ? (order[at + 1] ?? null) : over
+  return before === dragged || before === (order[from + 1] ?? null) ? undefined : before
+}
+
+/**
  * The panes after the window asked for `ids`: no duplicates, at most MAX_PANES.
  * When the active chat is no longer a pane, the first pane takes over and
  * `activate` says so, so that main hears of it.

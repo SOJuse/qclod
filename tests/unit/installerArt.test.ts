@@ -67,8 +67,8 @@ describe('картинки установщика', () => {
   test('drawSidebar: фон, акцентная третья полоса, размер', () => {
     const bmp: Buffer = drawSidebar([255, 0, 0], renderMark(72))
     expect(bmp.length).toBe(54 + 492 * 314)
-    expect(pixelAt(bmp, 10, 10)).toEqual([0x0f, 0x0f, 0x11])
-    expect(GRAPHITE.bg).toBe('#0f0f11')
+    expect(pixelAt(bmp, 10, 10)).toEqual([0x0a, 0x09, 0x0d])
+    expect(GRAPHITE.bg).toBe('#0a090d')
     expect(pixelAt(bmp, 56, 249)).toEqual([255, 0, 0])
   })
 
@@ -78,14 +78,14 @@ describe('картинки установщика', () => {
     expect(bmp.readInt32LE(22)).toBe(57)
   })
 
-  test('drawSidebar: в центре марки a-orbit пиксель заметно отличается от фона (ΔE > 15)', () => {
+  test('drawSidebar: на кольце марки пиксель заметно отличается от фона (ΔE > 15)', () => {
     const bmp: Buffer = drawSidebar([255, 0, 0], renderMark(72))
-    expect(deltaE(pixelAt(bmp, 16 + 36, 16 + 36), pixelAt(bmp, 10, 10))).toBeGreaterThan(15)
+    expect(deltaE(pixelAt(bmp, 16 + 18, 16 + 32), pixelAt(bmp, 10, 10))).toBeGreaterThan(15)
   })
 
-  test('drawHeader: в центре марки пиксель заметно отличается от фона (ΔE > 15)', () => {
+  test('drawHeader: на кольце марки пиксель заметно отличается от фона (ΔE > 15)', () => {
     const bmp: Buffer = drawHeader([255, 0, 0], renderMark(36))
-    expect(deltaE(pixelAt(bmp, 4 + 18, 10 + 18), pixelAt(bmp, 1, 1))).toBeGreaterThan(15)
+    expect(deltaE(pixelAt(bmp, 4 + 9, 10 + 16), pixelAt(bmp, 1, 1))).toBeGreaterThan(15)
   })
 })
 
@@ -105,7 +105,7 @@ describe('фон DMG', () => {
       const i = y * (540 * 3 + 1) + 1 + x * 3
       return [raw[i]!, raw[i + 1]!, raw[i + 2]!]
     }
-    expect(at(500, 100)).toEqual([0x0f, 0x0f, 0x11])
+    expect(at(500, 100)).toEqual([0x0a, 0x09, 0x0d])
     expect(at(260, 190)).toEqual([255, 0, 0])
   })
 

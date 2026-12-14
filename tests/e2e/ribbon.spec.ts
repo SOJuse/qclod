@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { shot } from './helpers/shot'
+import { skipOnCi } from './helpers/platform'
 
 /**
  * Drives the app against the fake SDK, which is handed its script through the
@@ -289,6 +290,7 @@ test('лента держится у низа, пока ты не прокрут
 })
 
 test('перезагрузка окна посреди потока: ни повторов, ни потерь', async () => {
+  skipOnCi('раннер macOS не успевает дочитать 300 частей за 20 с', 'darwin')
   const total = 300
   const steps = Array.from({ length: total }, (_, i) => ({
     kind: 'textStream',

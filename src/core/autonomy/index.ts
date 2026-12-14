@@ -1,5 +1,5 @@
 export { AutonomyCore } from './AutonomyCore'
 export * from './constants'
 export { RECOMMENDED, isRecommended, pickAnswers, shownLabel } from './pickAnswers'
-export { noticeText } from './texts'
+export { noticeText, SWITCH_PROBE_TEXTS } from './texts'
 export type * from './types'

@@ -1,10 +1,12 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 async function launch(script: unknown): Promise<{ app: ElectronApplication; profile: string }> {
   const profile = mkdtempSync(join(tmpdir(), 'qclod-commands-'))
+  // 1.1.0: /remote-control is checked by the phone icon on the chat's row — a detail, off by default.
+  writeFileSync(join(profile, 'settings.json'), JSON.stringify({ sidebarDetails: true }), 'utf8')
   const app = await electron.launch({
     args: ['.'],
     env: {

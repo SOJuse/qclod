@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { shot } from './helpers/shot'
 import { launchQclod } from './helpers/launch'
-import { asMac, barProblems } from './helpers/macBar'
+import { asMac, barProblems, macLook } from './helpers/macBar'
 
 /**
  * The Mac's title bar, imitated on any machine (helpers/macBar.ts): nothing in
@@ -21,6 +21,7 @@ test('шапка на Mac: ничего не наезжает при 1440, 1100,
   const folder = join(root, 'очень-длинное-имя-папки-проекта-которое-не-влезает-в-шапку')
   mkdirSync(folder)
   const { app, win } = await launchQclod({
+    ...macLook(),
     size: { width: 1440, height: 900 },
     env: { QCLOD_PICK_FOLDER: folder },
     script: { steps: [], nextTurn: [{ kind: 'text', text: 'ok' }] }

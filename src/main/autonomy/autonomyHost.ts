@@ -1,4 +1,4 @@
-import { AutonomyCore, CONTINUE_TEXT, noticeText } from '../../core/autonomy'
+import { AutonomyCore, CONTINUE_TEXT, noticeText, SWITCH_PROBE_TEXTS } from '../../core/autonomy'
 import type { AutonomyClock, AutonomyCommand, AutonomyEvent, AutonomyInput } from '../../core/autonomy'
 import { NO_AUTONOMY, type AutonomyView, type SessionStatus, type TabAutonomyRecord, type TabId, type TabServer } from '../../shared/types'
 import type { AgentSession } from '../agent/AgentSession'
@@ -25,7 +25,18 @@ export interface AutonomyHostDeps {
    */
   accounts?: {
     canSwitch(id: TabId, limit: { resetsAt: number | null; weekly: boolean }): boolean
-    switchAtLimit(id: TabId): Promise<boolean>
+    /** wanted — false once the person has taken the chat over meanwhile: then no move. */
+    switchAtLimit(id: TabId, wanted: () => boolean): Promise<boolean>
+    /**
+     * The account the chat was moved to did not take the work (`reason`, for
+     * the ribbon): on to the next one, or — with none — `wait()` and back to
+     * the account whose limit is waited out. `wait` makes the core wait
+     * instead of carrying on; it must be called before the chat is moved back.
+     * Absent — the limit is simply waited out where the chat is.
+     */
+    switchFailed?(id: TabId, reason: string, wait: () => void, wanted: () => boolean): Promise<void>
+    /** The moved chat's first turn under the new account went through. */
+    switchSettled?(id: TabId): void
   }
 }
 
@@ -45,6 +56,12 @@ const realClock: AutonomyClock = {
     timer.unref?.()
     return () => clearTimeout(timer)
   }
+}
+
+/** A process's last words as the tail of a ribbon line: one line, not long, no full stop. */
+function briefReason(error: string): string {
+  const line = error.replace(/\s+/g, ' ').trim().replace(/[.!…]+$/, '')
+  return line.length > 160 ? `${line.slice(0, 160)}…` : line
 }
 
 const ERROR_NOTICES: ReadonlySet<string> = new Set(['crashGaveUp', 'limitGaveUp', 'remoteGaveUp'])
@@ -150,6 +167,22 @@ export class AutonomyHost implements AutonomyHooks {
     this.entries.get(id)?.core.handle({ type: 'personActed' })
   }
 
+  /**
+   * Учётки: the tab's process died before it introduced itself. True when the
+   * chat had just been moved to another account at a limit — then the death
+   * is that account's failure and the core's to handle (the next account, or
+   * back to the first one's limit): the controller leaves the tab alone.
+   */
+  switchDied(id: TabId, error: string): boolean {
+    const entry = this.entries.get(id)
+    if (this.frozen || !entry || !entry.core.switchPending) return false
+    const reason =
+      classifyStartFailure(error) === 'not-logged-in' ? SWITCH_PROBE_TEXTS.notLoggedIn : briefReason(error)
+    entry.core.handle({ type: 'switchDied', ...(reason ? { reason } : {}) })
+    // Not pending again: the core gave up carrying on by itself — the tab is the controller's.
+    return entry.core.switchPending
+  }
+
   // ------------------------------------------------------------ the window
 
   hold(tabId: TabId, cardId: string): void {
@@ -241,18 +274,33 @@ export class AutonomyHost implements AutonomyHooks {
         session?.send({ text: CONTINUE_TEXT, attachments: [] }, { auto: true })
         return
       case 'switchAccount': {
+        // Heard only while the core still expects the move: a second call is nothing.
         const failed = (): void => {
           const entry = this.entries.get(id)
           if (!this.frozen && entry) entry.core.handle({ type: 'switchFailed', resetsAt: command.resetsAt, weekly: command.weekly })
         }
+        // The person wrote or pressed «Стоп» meanwhile: the chat is theirs, it moves nowhere.
+        const wanted = (): boolean => !this.frozen && this.entries.get(id)?.core.switchPending === true
+        const accounts = this.deps.accounts
+        const probeFailed = command.failed
         // Not from inside the core's own handle(): the move closes this very session.
         setTimeout(() => {
           if (this.frozen || !this.entries.has(id)) return
-          const move = this.deps.accounts?.switchAtLimit(id) ?? Promise.resolve(false)
+          if (probeFailed) {
+            // The account moved to did not take the work: the next one, or back to the first limit.
+            const next = accounts?.switchFailed?.(id, probeFailed.reason, failed, wanted)
+            if (next) next.catch(failed)
+            else failed()
+            return
+          }
+          const move = accounts?.switchAtLimit(id, wanted) ?? Promise.resolve(false)
           move.then((ok) => (ok ? undefined : failed()), failed)
         }, 0)
         return
       }
+      case 'switchSettled':
+        this.deps.accounts?.switchSettled?.(id)
+        return
       case 'enableRemote': {
         // The CLI may take up to a minute to answer: nothing waits for it here,
         // and a slow answer is no error (ruling S3-R1).

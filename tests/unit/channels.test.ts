@@ -90,6 +90,19 @@ describe('ipc channel contract', () => {
     expect(INVOKE_CHANNELS).not.toContain('layout:changed')
   })
 
+  test('1.1.0: порядок чатов и проектов, название прошлого разговора — invoke-каналы', () => {
+    const invoke = {
+      tabsMove: 'tabs:move',
+      projectMove: 'projects:move',
+      projectRenameSession: 'projects:renameSession'
+    } as const
+    for (const [key, value] of Object.entries(invoke)) {
+      expect(CHANNELS[key as keyof typeof CHANNELS]).toBe(value)
+      expect(INVOKE_CHANNELS).toContain(value)
+      expect(EVENT_CHANNELS).not.toContain(value)
+    }
+  })
+
   test('этап 3: autonomy:hold и autonomy:answerNow — invoke-каналы', () => {
     expect(CHANNELS.autonomyHold).toBe('autonomy:hold')
     expect(CHANNELS.autonomyAnswerNow).toBe('autonomy:answerNow')

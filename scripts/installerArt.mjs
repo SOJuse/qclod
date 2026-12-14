@@ -2,7 +2,7 @@
 // Motif: the Qclod ribbon - chat-like bars of different lengths, one in the
 // accent colour, and the a-orbit app mark, rasterised from the master SVG.
 
-export const GRAPHITE = { bg: '#0f0f11', surface: '#16161a', raised: '#1d1d22', line: '#26262d' }
+export const GRAPHITE = { bg: '#0a090d', surface: '#100f14', raised: '#1f1d26', line: '#322f3d' }
 
 function hex(color) {
   return [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))

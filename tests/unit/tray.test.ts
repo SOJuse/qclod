@@ -58,7 +58,7 @@ describe('иконка в трее', () => {
   })
 
   test('цвета точек работы и ошибки', () => {
-    expect(pixel(trayBitmap(32, 'dark', 'working'), 32, 24, 24)).toEqual([0xff, 0x8b, 0x6e, 255])
+    expect(pixel(trayBitmap(32, 'dark', 'working'), 32, 24, 24)).toEqual([0xff, 0x8c, 0x9d, 255])
     expect(pixel(trayBitmap(32, 'dark', 'error'), 32, 24, 24)).toEqual([0x5a, 0x55, 0xf2, 255])
   })
 

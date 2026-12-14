@@ -8,8 +8,10 @@ import {
   REMOTE_RESUME_CHECK_MS,
   REMOTE_RETRY_MAX,
   REMOTE_RETRY_MS,
+  SWITCH_PROBE_SILENCE_MS,
   TICK_MAX_MS
 } from './constants'
+import { SWITCH_PROBE_TEXTS } from './texts'
 import { pickAnswers, pickedLabels, shownLabel } from './pickAnswers'
 import type {
   AskedQuestion,
@@ -42,7 +44,27 @@ interface TurnLimit {
   rejected: { resetsAt: number | null; weekly: boolean } | null
   /** An assistant message carried `error: 'rate_limit'`. */
   errored: boolean
+  /** The last other `error` an assistant message carried, by the SDK's name. */
+  failure: string | null
 }
+
+const NO_TURN_LIMIT: TurnLimit = { rejected: null, errored: false, failure: null }
+
+/** The limit a chat left behind when it moved to another account. */
+interface LeftLimit {
+  resetsAt: number | null
+  weekly: boolean
+}
+
+/**
+ * Учётки, the switch probe: «продолжай» went to the account the chat was moved
+ * to, and its first turn has not ended yet. silentUntil — no frame at all by
+ * then means the account did not take the work; null once anything came.
+ */
+type SwitchProbe = LeftLimit & { silentUntil: number | null }
+
+/** A turn that ended with is_error and still did its work: the account is fine. */
+const WORKED_ERRORS: ReadonlySet<unknown> = new Set(['error_max_turns', 'error_max_budget_usd'])
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -99,12 +121,15 @@ export class AutonomyCore {
   private continueOnUp = false
   /** Учётки: the chat moved to another account at a limit; its new process carries on with «продолжай». */
   private continueOnSwitch = false
+  /** The limit that move is for, while it is on its way. */
+  private switchLimit: LeftLimit | null = null
+  private probe: SwitchProbe | null = null
   /** The person wrote while no process was up: their message, not «продолжай», carries on. */
   private personWhileDown = false
   private gaveUp: AutonomyView['gaveUp'] = null
 
   // limits
-  private turn: TurnLimit = { rejected: null, errored: false }
+  private turn: TurnLimit = { ...NO_TURN_LIMIT }
   private limitWait: LimitWait | null = null
   private continuesWithoutPerson = 0
 
@@ -139,6 +164,14 @@ export class AutonomyCore {
 
   get record(): TabAutonomyRecord {
     return { ...this.stored }
+  }
+
+  /**
+   * Учётки: the chat is on its way to another account at a limit, or its first
+   * turn there has not ended — a process that dies now is that account's failure.
+   */
+  get switchPending(): boolean {
+    return this.probe !== null || (this.continueOnSwitch && this.switchLimit !== null)
   }
 
   handle(input: AutonomyInput): void {
@@ -179,9 +212,11 @@ export class AutonomyCore {
       }
       case 'personActed':
         // A message, an answer or «Стоп»: how this turn ends is theirs, not a limit to wait out.
-        this.turn = { rejected: null, errored: false }
+        this.turn = { ...NO_TURN_LIMIT }
         this.continueOnUp = false
         this.continueOnSwitch = false
+        this.switchLimit = null
+        this.probe = null
         if (!this.alive) this.personWhileDown = true
         this.continuesWithoutPerson = 0
         this.gaveUp = null
@@ -194,8 +229,20 @@ export class AutonomyCore {
         // Учётки: the move did not happen — the limit is waited out here, as before accounts.
         if (!this.continueOnSwitch) break
         this.continueOnSwitch = false
+        this.switchLimit = null
         this.continuesWithoutPerson = Math.max(0, this.continuesWithoutPerson - 1)
         this.startLimitWait(input.resetsAt, input.weekly, false)
+        break
+      case 'switchDied':
+        // Died while starting under the new account: no «продолжай» went yet, the probe failed all the same.
+        if (!this.probe && this.continueOnSwitch && this.switchLimit) {
+          this.continueOnSwitch = false
+          this.probe = { ...this.switchLimit, silentUntil: null }
+        }
+        if (!this.probe) break
+        this.alive = false
+        this.cards.clear()
+        this.failProbe(input.reason?.trim() || SWITCH_PROBE_TEXTS.died)
         break
       case 'processDied':
         this.onProcessDied(input.cause)
@@ -290,6 +337,11 @@ export class AutonomyCore {
     // The cards belonged to the process: nothing is left to answer.
     this.cards.clear()
     this.remoteRetryAt = null
+    // Учётки: the account the chat was moved to, not a crash to restart from.
+    if (this.probe) {
+      this.failProbe(cause === 'login' ? SWITCH_PROBE_TEXTS.notLoggedIn : SWITCH_PROBE_TEXTS.died)
+      return
+    }
     if (cause !== 'crash') return
 
     const now = this.now()
@@ -330,6 +382,9 @@ export class AutonomyCore {
     this.continueOnUp = false
     const switchContinue = this.continueOnSwitch
     this.continueOnSwitch = false
+    const left = this.switchLimit
+    this.switchLimit = null
+    this.probe = null
     const spoke = this.personWhileDown
     this.personWhileDown = false
     // The person's own messages handed over to the new process say more than
@@ -352,8 +407,15 @@ export class AutonomyCore {
       }
       return
     }
-    if (switchContinue) this.command({ type: 'sendContinue', reason: 'limit' })
-    else if (crashContinue) this.command({ type: 'sendContinue', reason: 'crash' })
+    if (switchContinue) {
+      // From here to the end of this turn the new account is on probation.
+      this.probe = {
+        resetsAt: left?.resetsAt ?? null,
+        weekly: left?.weekly ?? false,
+        silentUntil: this.now() + SWITCH_PROBE_SILENCE_MS
+      }
+      this.command({ type: 'sendContinue', reason: 'limit' })
+    } else if (crashContinue) this.command({ type: 'sendContinue', reason: 'crash' })
   }
 
   /**
@@ -378,6 +440,8 @@ export class AutonomyCore {
 
   private onSdk(message: unknown): void {
     if (!isObject(message)) return
+    // Anything at all from the process: it is not silent.
+    if (this.probe) this.probe.silentUntil = null
     switch (message['type']) {
       case 'rate_limit_event': {
         const info = message['rate_limit_info']
@@ -396,16 +460,30 @@ export class AutonomyCore {
       }
       case 'assistant':
         if (message['error'] === 'rate_limit') this.turn.errored = true
+        else if (typeof message['error'] === 'string' && message['error'] !== '') this.turn.failure = message['error']
         return
       case 'result': {
-        const { rejected, errored } = this.turn
-        this.turn = { rejected: null, errored: false }
+        const { rejected, errored, failure } = this.turn
+        this.turn = { ...NO_TURN_LIMIT }
+        const probe = this.probe
+        this.probe = null
         // A rejection the turn still got through (overage) is no limit.
         if (message['is_error'] === true && (rejected !== null || errored)) {
+          // Under a new account too: its own limit — on to the next one, or the wait.
           this.startLimitWait(rejected?.resetsAt ?? null, rejected?.weekly ?? false)
         } else if (message['is_error'] !== true) {
           // Work got done: the limits around it are not «in a row» (B16 — no fuses).
           this.continuesWithoutPerson = 0
+          if (probe) this.command({ type: 'switchSettled' })
+        } else if (probe) {
+          if (WORKED_ERRORS.has(message['subtype'])) {
+            this.command({ type: 'switchSettled' })
+            return
+          }
+          // The first turn under the new account ended in an error that is no
+          // limit — an expired login, a model its plan lacks, an API error.
+          this.probe = probe
+          this.failProbe(failure ? SWITCH_PROBE_TEXTS.turnError(failure) : SWITCH_PROBE_TEXTS.turnFailed)
         }
         return
       }
@@ -426,6 +504,7 @@ export class AutonomyCore {
     if (maySwitch && this.options.canSwitchAccount?.({ resetsAt, weekly }) === true) {
       this.limitWait = null
       this.continueOnSwitch = true
+      this.switchLimit = { resetsAt, weekly }
       this.continuesWithoutPerson += 1
       this.setRecord({ working: true, limitUntil: undefined })
       this.command({ type: 'switchAccount', resetsAt, weekly })
@@ -438,6 +517,30 @@ export class AutonomyCore {
     this.limitWait = { resetsAt, continueAt, weekly, restored: false }
     this.setRecord({ working: true, limitUntil: continueAt })
     this.notice({ kind: 'limitWait', resetsAt, continueAt, weekly })
+  }
+
+  /**
+   * Учётки: the account the chat was moved to did not take the work. The host
+   * is asked for the next one — a carry-on without the person like any other,
+   * so it ends in the same «больше сам не продолжит» — and answers
+   * `switchFailed` when there is none: then the first limit is waited out.
+   */
+  private failProbe(reason: string): void {
+    const probe = this.probe
+    if (!probe) return
+    this.probe = null
+    this.limitWait = null
+    if (this.continuesWithoutPerson >= LIMIT_CONTINUES_MAX) {
+      this.gaveUp = 'limits'
+      this.setRecord({ working: undefined, limitUntil: undefined })
+      this.notice({ kind: 'limitGaveUp' })
+      return
+    }
+    this.continueOnSwitch = true
+    this.switchLimit = { resetsAt: probe.resetsAt, weekly: probe.weekly }
+    this.continuesWithoutPerson += 1
+    this.setRecord({ working: true, limitUntil: undefined })
+    this.command({ type: 'switchAccount', resetsAt: probe.resetsAt, weekly: probe.weekly, failed: { reason } })
   }
 
   private limitOver(): void {
@@ -504,6 +607,7 @@ export class AutonomyCore {
     const out: number[] = []
     for (const card of this.cards.values()) if (card.deadline !== null) out.push(card.deadline)
     if (this.limitWait) out.push(this.limitWait.continueAt)
+    if (this.probe && this.probe.silentUntil !== null) out.push(this.probe.silentUntil)
     if (this.remoteRetryAt !== null) out.push(this.remoteRetryAt)
     if (this.remoteCheckAt !== null) out.push(this.remoteCheckAt)
     return out
@@ -518,6 +622,9 @@ export class AutonomyCore {
       if (this.cards.get(cardId) === card && card.deadline !== null) this.answer(cardId)
     }
     if (this.limitWait && this.limitWait.continueAt <= now) this.limitOver()
+    if (this.probe && this.probe.silentUntil !== null && this.probe.silentUntil <= now) {
+      this.failProbe(SWITCH_PROBE_TEXTS.silent)
+    }
     if (this.remoteRetryAt !== null && this.remoteRetryAt <= now) this.retryRemote()
     if (this.remoteCheckAt !== null && this.remoteCheckAt <= now) this.checkRemoteAfterWaking()
   }

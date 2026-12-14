@@ -135,11 +135,14 @@
 
 ## Для разработки
 
-Каждый PR и push в `main` проверяются на macOS и Windows (`.github/workflows/ci.yml`): typecheck, юнит-тесты, e2e. Push в ветку `ci/<что угодно>` собирает установщики в артефакты без релиза.
+Каждый PR и push в `main` проверяются на macOS и Windows (`.github/workflows/ci.yml`): typecheck, юнит-тесты, e2e, сравнение экранов с эталонами — всё это держит слияние. Push в ветку `ci/<что угодно>` собирает установщики в артефакты без релиза.
+
+Как вести разработку сразу для двух систем — ежедневные команды, проверка Mac без Mac, картинки-эталоны, правило для платформенного кода, чек-лист релиза: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ```
 npm ci
 npm run dev
+npm run dev:mac     # то же, но с видом Mac (на Windows)
 npm run dist        # Windows: установщик и портативный exe
 npm run dist:mac    # Mac: DMG arm64 (на Mac)
 ```

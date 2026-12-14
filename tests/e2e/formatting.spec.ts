@@ -9,6 +9,8 @@ async function launch(
   extraEnv: Record<string, string> = {}
 ): Promise<{ app: ElectronApplication; profile: string }> {
   const profile = mkdtempSync(join(tmpdir(), 'qclod-format-'))
+  // 1.1.0: the past rows are off by default; two tests here open a conversation from them.
+  writeFileSync(join(profile, 'settings.json'), JSON.stringify({ sidebarPast: true }), 'utf8')
   const app = await electron.launch({
     args: ['.'],
     env: {

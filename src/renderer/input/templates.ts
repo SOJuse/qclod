@@ -1,5 +1,6 @@
 import { score } from '../../shared/commandFilter'
 import { clip } from '../../shared/format'
+import { projectName } from '../../shared/projects'
 import type { PromptTemplate } from '../../shared/types'
 import type { InlineMenuItem } from '../components/InlineMenu'
 import { fold } from '../palette/rank'
@@ -21,6 +22,57 @@ const BODY_SEARCH = 200
 const BODY_PENALTY = 50
 
 const PLACE = /\{\{[^{}\n]*\}\}/
+
+/** What Qclod knows by itself when a template is used; a name is matched whatever its case. */
+export interface TemplateVars {
+  /** The folder's name. */
+  project: string
+  /** The folder itself (cwd). */
+  path: string
+  /** The git branch, '' when there is none or it is not known yet. */
+  branch: string
+  /** YYYY-MM-DD, local. */
+  date: string
+  /** «Windows», «macOS» or «Linux». */
+  os: string
+}
+
+/** The names, in the order the manager's hint lists them. */
+export const TEMPLATE_VAR_NAMES = ['project', 'path', 'branch', 'date', 'os'] as const
+
+const AUTO_VAR = /\{\{\s*(project|path|branch|date|os)\s*\}\}/gi
+
+const OS_NAME: Record<string, string> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }
+
+function pad(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+/** The variables of one chat, from what the window knows about it. */
+export function templateVars(ctx: { cwd: string; branch?: string | null; platform: string; now?: Date }): TemplateVars {
+  const now = ctx.now ?? new Date()
+  return {
+    project: projectName(ctx.cwd),
+    path: ctx.cwd,
+    branch: ctx.branch ?? '',
+    date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+    os: OS_NAME[ctx.platform] ?? 'Linux'
+  }
+}
+
+/**
+ * `{{project}}`, `{{path}}`, `{{branch}}`, `{{date}}` and `{{os}}` filled in
+ * (any case, spaces inside the braces allowed). Every other `{{…}}` stays a
+ * place for the person to fill.
+ */
+export function fillTemplateVars(body: string, vars: TemplateVars): string {
+  return body.replace(AUTO_VAR, (_whole, name: string) => vars[name.toLowerCase() as keyof TemplateVars])
+}
+
+/** A `{{…}}` is left: the text waits for a hand, it is not to be sent as it is. */
+export function hasPlaceholder(body: string): boolean {
+  return PLACE.test(body)
+}
 
 export interface InsertResult {
   text: string
@@ -44,22 +96,30 @@ export function applyTemplateFromSlash(draft: string, caret: number, body: strin
 }
 
 /** A body's first line that says something, for a row's second part. */
-function firstLine(body: string): string {
+export function firstLine(body: string): string {
   const line = body.split('\n').find((l) => l.trim() !== '') ?? ''
   return clip(line.trim(), 80)
 }
 
-function newestFirst(templates: PromptTemplate[]): PromptTemplate[] {
-  return [...templates].sort((a, b) => b.updatedAt - a.updatedAt)
+/** Newest first; `first` (an empty chat's starters, in their order) go before the rest. */
+function newestFirst(templates: PromptTemplate[], first: PromptTemplate[] = []): PromptTemplate[] {
+  const newest = [...templates].sort((a, b) => b.updatedAt - a.updatedAt)
+  if (first.length === 0) return newest
+  const lead = new Set(first.map((t) => t.id))
+  return [...first, ...newest.filter((t) => !lead.has(t.id))]
 }
 
-/** The `/` list's templates, after Claude Code's commands: by title, or the newest with nothing typed. */
-export function templateItems(templates: PromptTemplate[], query: string): InlineMenuItem[] {
+/**
+ * The `/` list's templates, after Claude Code's commands: by title, or the
+ * newest with nothing typed. `first` — the starters of an empty chat — lead
+ * the list, and win among equal matches.
+ */
+export function templateItems(templates: PromptTemplate[], query: string, first: PromptTemplate[] = []): InlineMenuItem[] {
   const needle = fold(query.trim())
   const chosen =
     needle === ''
-      ? newestFirst(templates).slice(0, TEMPLATE_CAP)
-      : newestFirst(templates)
+      ? newestFirst(templates, first).slice(0, TEMPLATE_CAP)
+      : newestFirst(templates, first)
           .map((t) => ({ t, p: score(fold(t.title), needle) }))
           .filter((e): e is { t: PromptTemplate; p: number } => e.p !== null)
           .sort((a, b) => b.p - a.p)
@@ -83,11 +143,19 @@ export interface TemplateHit {
   points: number
 }
 
-/** Ctrl+K's templates: by title, or by the start of the text a little lower; newest first among equals. */
-export function templateHits(templates: PromptTemplate[], query: string, limit = TEMPLATE_CAP): TemplateHit[] {
+/**
+ * Ctrl+K's templates: by title, or by the start of the text a little lower;
+ * newest first among equals, after `first` (an empty chat's starters).
+ */
+export function templateHits(
+  templates: PromptTemplate[],
+  query: string,
+  limit = TEMPLATE_CAP,
+  first: PromptTemplate[] = []
+): TemplateHit[] {
   const needle = fold(query.trim())
   const hits: TemplateHit[] = []
-  for (const t of newestFirst(templates)) {
+  for (const t of newestFirst(templates, first)) {
     let points: number | null = 0
     if (needle !== '') {
       const byTitle = score(fold(t.title), needle)

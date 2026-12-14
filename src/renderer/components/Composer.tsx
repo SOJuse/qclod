@@ -24,7 +24,7 @@ import {
 } from '../input/attachments'
 import { applyMention, findMentionQuery } from '../input/mentions'
 import { InputHistory } from '../input/history'
-import { applyTemplateFromSlash, insertTemplate } from '../input/templates'
+import { applyTemplateFromSlash, fillTemplateVars, insertTemplate, type TemplateVars } from '../input/templates'
 import { hint, hintKeys } from '../app/shortcuts'
 import {
   acceptCommand,
@@ -59,6 +59,10 @@ interface Props {
   recentCommands: string[]
   /** этап 7: the owner's templates, offered after the commands in the `/` list. */
   templates?: PromptTemplate[]
+  /** 1.1.0: an empty chat's starters — first among the templates of the `/` list. */
+  starters?: PromptTemplate[]
+  /** 1.1.0: what `{{project}}`, `{{branch}}`… become in a template put in here. */
+  templateVars?: TemplateVars
   /** этап 7: text to put in at the caret (a template from Ctrl+K); each nonce once. */
   insertRequest?: { text: string; nonce: number } | null
   /** For the second step of /model and /effort. */
@@ -190,6 +194,8 @@ export function Composer({
   commands,
   recentCommands,
   templates = NO_TEMPLATES,
+  starters = NO_TEMPLATES,
+  templateVars,
   insertRequest = null,
   models,
   model,
@@ -241,6 +247,8 @@ export function Composer({
   /** The text Esc closed the list on; typing anything brings the list back. */
   const [dismissedFor, setDismissedFor] = useState<string | null>(null)
   const menuId = useId()
+  /** A template's text with what Qclod knows by itself filled in. */
+  const filled = (body: string): string => (templateVars ? fillTemplateVars(body, templateVars) : body)
 
   const history = ((): InputHistory => {
     let existing = histories.current.get(tabId)
@@ -288,7 +296,7 @@ export function Composer({
 
     const slash = findSlashQuery(draft, caret)
     if (!slash) return { kind: 'none' }
-    const items = slashItems(available, templates, slash.query, recentCommands)
+    const items = slashItems(available, templates, slash.query, recentCommands, starters)
     return { kind: 'slash', step: COMMANDS_STEP, key: `commands:${slash.query}`, items, initial: 0 }
   })()
   const menuItems = menu.kind === 'none' ? [] : menu.items
@@ -344,7 +352,7 @@ export function Composer({
     const el = field.current
     const start = el ? el.selectionStart : draft.length
     const end = el ? el.selectionEnd : draft.length
-    const result = insertTemplate(draft, start, end, insertRequest.text)
+    const result = insertTemplate(draft, start, end, filled(insertRequest.text))
     history.edit()
     replaceDraft(result.text, result.selStart, result.selEnd)
     el?.focus()
@@ -501,7 +509,7 @@ export function Composer({
         replaceDraft(outcome.text)
         return
       case 'template': {
-        const result = applyTemplateFromSlash(draft, caret, outcome.body)
+        const result = applyTemplateFromSlash(draft, caret, filled(outcome.body))
         replaceDraft(result.text, result.selStart, result.selEnd)
         return
       }

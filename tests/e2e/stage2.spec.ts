@@ -2,7 +2,7 @@ import { test, expect, type ElectronApplication, type Locator, type Page } from 
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launchQclod } from './helpers/launch'
+import { launchQclod, SIDEBAR_PAST } from './helpers/launch'
 
 // Этап 2 end to end (задача 19, шаг 3): what the lanes only proved apart.
 
@@ -168,6 +168,8 @@ const HISTORY = {
 test('«Закрыть чат»: сессия закрыта, строка ушла в «Прошлые»; клик по ней — снова живой чат с той же лентой', async () => {
   const { app, win } = await launchQclod({
     env: { QCLOD_FAKE_HISTORY: JSON.stringify(HISTORY) },
+    // 1.1.0: the past rows are off by default.
+    settings: SIDEBAR_PAST,
     script: { sessionId: SESSION, steps: [], nextTurn: [{ kind: 'text', text: 'ответ агента' }] }
   })
   try {
@@ -229,6 +231,56 @@ test('правило «разрешить всё такое» для пути Wi
     await win.keyboard.press('ControlOrMeta+,')
     await win.locator('[data-testid="settings-nav-permissions"]').click()
     await expect(win.locator('[data-testid="permission-rule"] .settings-rule-target')).toHaveText(path)
+  } finally {
+    await app.close()
+  }
+})
+
+test('1.1.0: первое сообщение называет чат; двойной щелчок переименовывает, пустое название возвращает автоматическое; Alt+Вверх меняет порядок', async () => {
+  const { app, win } = await launchQclod({
+    script: { steps: [], nextTurn: [{ kind: 'text', text: 'ответ агента' }] }
+  })
+  try {
+    const input = win.locator('[data-testid="composer-input"]')
+    const first = (await chats(win).first().getAttribute('data-tab'))!
+    const title = win.locator(`[data-testid="tab"][data-tab="${first}"] .tab-title`)
+    await input.fill('почини сборку')
+    await win.keyboard.press('Enter')
+    await expect(title).toHaveText('почини сборку', { timeout: 15000 })
+
+    await title.dblclick()
+    const field = win.locator('[data-testid="tab-rename"]')
+    await expect(field).toBeFocused()
+    await field.fill('Релиз 1.1.0')
+    await field.press('Enter')
+    await expect(field).toHaveCount(0)
+    await expect(title).toHaveText('Релиз 1.1.0')
+
+    // The person's own title stays when they write again.
+    await input.fill('ещё вопрос')
+    await win.keyboard.press('Enter')
+    await expect(win.locator('[data-testid="ribbon"]')).toContainText('ещё вопрос', { timeout: 15000 })
+    await expect(title).toHaveText('Релиз 1.1.0')
+
+    // Esc leaves it; emptied, the automatic title is back.
+    await title.dblclick()
+    await field.fill('не это')
+    await field.press('Escape')
+    await expect(title).toHaveText('Релиз 1.1.0')
+    await title.dblclick()
+    await field.fill('')
+    await field.press('Enter')
+    await expect(title).toHaveText('почини сборку')
+
+    // A second chat in the same folder, then Alt+Up on its row: it goes above the first.
+    await win.locator('[data-testid="project-new-chat"]').first().click()
+    await expect(chats(win)).toHaveCount(2, { timeout: 15000 })
+    const ids = (): Promise<string[]> => chats(win).evaluateAll((els) => els.map((el) => el.getAttribute('data-tab') ?? ''))
+    const second = (await ids()).find((id) => id !== first)!
+    expect(await ids()).toEqual([first, second])
+    await win.locator(`[data-testid="tab"][data-tab="${second}"]`).focus()
+    await win.keyboard.press('Alt+ArrowUp')
+    await expect.poll(ids).toEqual([second, first])
   } finally {
     await app.close()
   }

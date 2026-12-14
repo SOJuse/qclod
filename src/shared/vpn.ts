@@ -102,6 +102,31 @@ export interface VpnView {
   canStore: boolean
   /** The fixed local SOCKS5 port for other apps (Telegram): 127.0.0.1 only. */
   socksPort: number
+  /** 1.1.0: the port the person chose for it; null — «Авто». */
+  fixedPort: number | null
+  /** The chosen port is taken by another program: the reason, in words. */
+  portError: string | null
+}
+
+/** 1.1.0: a port a person may choose for the local listener. */
+export const MIN_USER_PORT = 1024
+export const MAX_USER_PORT = 65535
+
+export function isUserPort(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= MIN_USER_PORT && value <= MAX_USER_PORT
+}
+
+/** What was typed into «Порт»: digits only, in range — the port; anything else — null. */
+export function parsePortText(text: string): number | null {
+  const t = text.trim()
+  if (!/^\d{1,5}$/.test(t)) return null
+  const n = Number(t)
+  return isUserPort(n) ? n : null
+}
+
+/** What the person is told when the chosen port is taken. */
+export function portBusyText(port: number): string {
+  return `Порт ${port} занят другой программой. Выберите другой порт или «Авто».`
 }
 
 /** The first port tried for the SOCKS5 listener; kept across runs once chosen. */

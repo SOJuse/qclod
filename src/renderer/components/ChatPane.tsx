@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ShieldAlert, TriangleAlert } from 'lucide-react'
-import type { CostRates, FileSource, RibbonItem, SessionSummary, SubagentItem, TabId, UserInput } from '../../shared/types'
+import type { CostRates, FileSource, PromptTemplate, RibbonItem, SessionSummary, SubagentItem, TabId, UserInput } from '../../shared/types'
 import type { VoiceControls } from '../../shared/voice'
 import { useVoiceControls } from '../voice/voiceStore'
 import { isWindows } from '../voice/platform'
@@ -8,7 +8,10 @@ import { KEY_CHANGED_STRIP_TEXT, OFFLINE_STRIP_TEXT, SERVER_REMOVED_TEXT } from 
 import { ServerLoginDialog } from './servers/ServerLoginDialog'
 import { FileViewer } from './viewer/FileViewer'
 import { TerminalDrawer } from './terminal/TerminalDrawer'
-import { projectName } from '../../shared/projects'
+import { projectKey, projectName } from '../../shared/projects'
+import { currentPlatform } from '../app/shortcuts'
+import { startersFor } from '../input/starters'
+import { templateVars } from '../input/templates'
 import { EMPTY_PANEL, useAppStore, type PaneLayerState } from '../state/useAppStore'
 import { useHeldDrafts } from '../state/heldDrafts'
 import { compactNow, sendCommand } from '../input/slash'
@@ -52,6 +55,7 @@ import { accountName, MAIN_ACCOUNT_ID } from '../../shared/accounts'
 import './ChatPane.css'
 
 const NO_ITEMS: RibbonItem[] = []
+const NO_STARTERS: PromptTemplate[] = []
 
 /** Ctrl+\ for the pane it acts on: that pane's panel button, pressed from the keyboard. */
 export interface PanelRequest {
@@ -128,6 +132,8 @@ interface Props {
   onOpenPalette?: () => void
   /** A server's checklist in the servers' sheet — for a changed host key (R5). */
   onOpenServerChecklist?: (hostId: string) => void
+  /** 1.1.0: the templates' sheet on the starters, or on a new starter for this chat's project. */
+  onOpenStarters?: (mode: 'list' | 'new', project: string) => void
 }
 
 /**
@@ -154,7 +160,8 @@ export function ChatPane({
   onRetryRibbon,
   voice: voiceOverride,
   onOpenPalette,
-  onOpenServerChecklist
+  onOpenServerChecklist,
+  onOpenStarters
 }: Props): JSX.Element {
   // One voice for the pane: the chat's input and a subagent's get the same (сверка F12).
   // Voice is Windows-only in 1.0 (G11): elsewhere the button stays as этап 2 left it.
@@ -321,6 +328,16 @@ export function ChatPane({
   const layer = useAppStore((s) => s.layerByTab[tabId] ?? null)
   const layerSource: FileSource = tab?.server ? { kind: 'remote', hostId: tab.server.hostId } : { kind: 'local' }
   const git = useGitStatus(tabId)
+  // 1.1.0: starter prompts — this project's ones, and what their variables become here.
+  const project = tab ? projectKey(tab.cwd, tab.server?.hostId) : ''
+  const starters = useMemo(() => (project === '' ? [] : startersFor(templates, project)), [templates, project])
+  const branch = git.status?.kind === 'ok' ? git.status.branch : null
+  const chatVars = useMemo(
+    // A server's folder is on a Linux machine (the relay runs under systemd or tmux).
+    () => templateVars({ cwd: tab?.cwd ?? '', branch, platform: tab?.server ? 'linux' : currentPlatform() }),
+    [tab?.cwd, tab?.server, branch]
+  )
+  const chatEmpty = ribbonLoaded && (items?.length ?? 0) === 0
   const layerView = layer
     ? paneLayerView(
         layer,
@@ -391,11 +408,25 @@ export function ChatPane({
     }
   }, [isServerChat, tabAttachments, tabId, setAttachments])
 
+  /** One message to the session: the input line's Enter and a starter's button go the same way. */
+  function submitMessage(text: string, attachments: UserInput['attachments']): void {
+    // A tab with no live session takes nothing: the text and chips
+    // come back to the input line rather than vanish.
+    void window.qclod.send(tabId, { text, attachments }).then((taken) => {
+      if (!taken) takeBack([{ text, attachments }])
+    })
+  }
+
+  function focusInput(): void {
+    paneRef.current?.querySelector<HTMLTextAreaElement>('[data-composer-input]')?.focus()
+  }
+
   /**
    * «Стоп» handed the queue back: its texts go into the field before what is
    * already typed, its attachments back as chips — nothing the user wrote is
    * lost by stopping.
    */
+
   function takeBack(returned: UserInput[]): void {
     if (returned.length === 0) return
     const state = useAppStore.getState()
@@ -492,7 +523,22 @@ export function ChatPane({
                   />
                 </div>
               ) : ribbonLoaded ? (
-                <EmptyTab tabId={tabId} cwd={tab.cwd} onOpenSession={(s) => onOpenSession(tabId, s)} />
+                <EmptyTab
+                  tabId={tabId}
+                  cwd={tab.cwd}
+                  onOpenSession={(s) => onOpenSession(tabId, s)}
+                  starters={starters}
+                  vars={chatVars}
+                  hotkeys={focused && draft === '' && !agentCard}
+                  starterActions={{
+                    send: (text) => {
+                      submitMessage(text, [])
+                      focusInput()
+                    },
+                    insert: (text) => useAppStore.getState().requestComposerInsert(tabId, text),
+                    manage: (mode) => onOpenStarters?.(mode, project)
+                  }}
+                />
               ) : (
                 <div className="ribbon-state">
                   <StateView kind="loading" title="Загружаю разговор…" />
@@ -605,6 +651,8 @@ export function ChatPane({
               commands={commands ?? []}
               recentCommands={recentCommands}
               templates={templates}
+              starters={chatEmpty ? starters : NO_STARTERS}
+              templateVars={chatVars}
               insertRequest={insertRequest}
               models={panel.models}
               model={panel.model}
@@ -620,13 +668,7 @@ export function ChatPane({
               autoFocus={focused}
               onDraftChange={(text) => setDraft(tabId, text)}
               onAttachmentsChange={(items) => setAttachments(tabId, items)}
-              onSubmit={(text, attachments) => {
-                // A tab with no live session takes nothing: the text and chips
-                // come back to the input line rather than vanish.
-                void window.qclod.send(tabId, { text, attachments }).then((taken) => {
-                  if (!taken) takeBack([{ text, attachments }])
-                })
-              }}
+              onSubmit={submitMessage}
               onInterrupt={() => void window.qclod.interrupt(tabId).then(takeBack)}
               onCycleMode={onCycleMode}
               // A new session, its own panel, and the project's history read again.

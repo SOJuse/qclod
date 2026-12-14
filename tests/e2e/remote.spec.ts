@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -10,6 +10,8 @@ const SESSION_URL = 'https://claude.ai/code/session_fake0001'
 
 async function launch(script: Record<string, unknown>): Promise<{ app: ElectronApplication; profile: string }> {
   const profile = mkdtempSync(join(tmpdir(), 'qclod-remote-'))
+  // 1.1.0: the phone icon on a chat's row is one of its details («Подробности в строках чатов»), off by default.
+  writeFileSync(join(profile, 'settings.json'), JSON.stringify({ sidebarDetails: true }), 'utf8')
   const app = await electron.launch({
     args: ['.'],
     env: {

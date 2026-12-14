@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { expectFocusRing, launchQclod } from './helpers/launch'
 import { shot } from './helpers/shot'
+import { onlyOn, skipOnCi } from './helpers/platform'
 
 test('окно и страница непрозрачные, нигде нет размытия', async () => {
   const { app, win } = await launchQclod()
@@ -317,6 +318,7 @@ for (const { name, key, level } of [
   { name: '120%', key: 'Control+=', level: 1 }
 ]) {
   test(`при масштабе ${name} кольцо фокуса не пропадает`, async () => {
+    onlyOn('win32', 'тест жмёт Control+- и Control+=, на Mac масштаб — ⌘- и ⌘=; сжечь: ControlOrMeta')
     const { app, win } = await launchQclod()
     try {
       await win.keyboard.press(key)
@@ -360,7 +362,14 @@ test('двойной клик выделяет слово в ленте, выв�
     await win.locator('.tool-card[data-category="command"] [data-testid="tool-head"]').first().click()
     expect(await selected('[data-testid="tool-stdout"]')).not.toBe('')
     expect(await selected('[data-testid="panel-context"] .panel-line span')).not.toBe('')
-    expect(await selected('[data-testid="tab"] .tab-title')).toBe('')
+    // The chat's row is chrome: a double click on it (beside the title) selects no words.
+    expect(await selected('[data-testid="tab"] .tab-status')).toBe('')
+    // 1.1.0: on the title itself it opens the rename field instead; Esc leaves the title as it was.
+    await win.locator('[data-testid="tab"] .tab-title').first().dblclick()
+    await expect(win.locator('[data-testid="tab-rename"]')).toBeFocused()
+    await win.keyboard.press('Escape')
+    await expect(win.locator('[data-testid="tab-rename"]')).toHaveCount(0)
+    await expect(win.locator('[data-testid="tab"] .tab-title').first()).toBeVisible()
   } finally {
     await app.close()
   }
@@ -369,6 +378,7 @@ test('двойной клик выделяет слово в ленте, выв�
 // ---------------------------------------------------------------- icons (Task 8)
 
 test('значки кнопок окна и боковой панели одного размера', async () => {
+  onlyOn('win32', 'свои кнопки окна есть только на Windows; на Mac — системные светофоры')
   const { app, win } = await launchQclod()
   try {
     const sizes = await win
@@ -461,6 +471,7 @@ test('индикатор: обычный уровень без статусно�
 })
 
 test('строка статуса в одну строку при открытой панели: значки уровня и Remote Control на месте', async () => {
+  skipOnCi('экран раннера 1024 пикселя, окно по умолчанию (1180) в него не влезает')
   const now = Math.floor(Date.now() / 1000)
   const { app, win } = await launchQclod({
     script: {

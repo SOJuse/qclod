@@ -63,6 +63,7 @@ import { PermissionBroker } from './agent/permissions'
 import { loadRules, saveRules } from './agent/permissionStore'
 import { SessionHistory } from './agent/sessionHistory'
 import { claudeConfigDir, loadTranscript } from './agent/transcript'
+import { createSessionRenamer } from './agent/sessionTitle'
 import { TabController } from './tabs/TabController'
 import { pickDefaultCwd } from './tabs/defaultCwd'
 import { mergeDefaults, sanitizeErrorReport } from './tabs/sanitize'
@@ -115,14 +116,15 @@ import type { FromWorker } from './voice/protocol'
 import { ModelStore } from './voice/modelStore'
 import { modelsRoot } from './voice/modelsRoot'
 import { createVpnService, registerVpnIpc } from './vpn/vpnIpc'
+import { makeLinkOpener, setLinkOpener } from './browser/links'
+import { createViewer } from './browser/viewer'
 import { withProxyEnv } from './vpn/proxyEnv'
 import { cudaReady, detectNvidia, VC_REDIST_URL, vcRuntimeReady } from './voice/nvidia'
 import { AccountService } from './accounts/AccountService'
 import { agentCommand, readAccountStatus, runLogout } from './accounts/accountStatus'
 import { copyConversation, mainConfigFile } from './accounts/profiles'
 import { registerAccountsIpc } from './accounts/accountsIpc'
-import { ACCOUNT_TEXTS } from '../shared/accounts'
-import { LIMIT_FALLBACK_MS } from '../core/autonomy/constants'
+import { createLimitSwitch } from './accounts/limitSwitch'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -501,10 +503,37 @@ if (gotLock) void app.whenReady().then(async () => {
   }
 
   // 1.0.1: vpn (1.0.3: sing-box) — for Claude Code's process, Telegram and, in «Claude + сайты», the listed sites (system PAC); Qclod itself goes the computer's way.
+  // 1.1.0: «Просмотр» — a web link shown in a window of Qclod's own, through the VPN's
+  // tunnel while it is on (browser/viewer.ts). Which links go there is the setting «Открывать ссылки».
+  const viewer = createViewer({
+    dir: userData,
+    tunnel: () => {
+      const v = vpn.view()
+      return { proxyPort: vpn.localProxyPort(), status: v.status, strict: v.strict, guard: v.guard, exit: v.exit }
+    },
+    openExternal: (url) => shell.openExternal(url),
+    openVpnSettings: () => {
+      showWindow()
+      send(CHANNELS.appAction, 'vpnSettings')
+    },
+    log: (message) => errorLog.write({ source: 'main', scope: 'browser', message, at: Date.now() })
+  })
+  setLinkOpener(
+    makeLinkOpener({
+      mode: () => settings.openLinks,
+      inside: (url) => viewer.open(url),
+      browser: (url) => shell.openExternal(url)
+    })
+  )
+
   const vpn = createVpnService({
     dir: userData,
     box: electronSecretBox(),
-    send: (view) => send(CHANNELS.vpnChanged, view),
+    send: (view) => {
+      send(CHANNELS.vpnChanged, view)
+      // The viewer's proxy and its tunnel indicator follow the VPN.
+      viewer.syncRoute()
+    },
     log: (message) => errorLog.write({ source: 'main', scope: 'vpn', message, at: Date.now() })
   })
   registerVpnIpc(vpn)
@@ -620,21 +649,19 @@ if (gotLock) void app.whenReady().then(async () => {
   const autonomy = new AutonomyHost({
     // Учётки: at a limit the chat moves to the next account that can take it,
     // when the setting says so; the account's reset is remembered either way.
-    accounts: {
-      canSwitch: (id, limit) => {
-        const from = controller.accountOf(id)
-        accounts.markLimited(from, limit.resetsAt ?? Date.now() + LIMIT_FALLBACK_MS)
-        return accounts.switchOnLimit && accounts.nextFor(from) !== null
+    // An account that does not take the work after the move is passed over:
+    // the next one, or back to wait out the first limit (accounts/limitSwitch.ts).
+    accounts: createLimitSwitch({
+      accounts,
+      tabs: {
+        accountOf: (id) => controller.accountOf(id),
+        switchAccount: (id, to, opts) => controller.switchAccount(id, to, opts),
+        notice: (id, text, tone) => controller.notice(id, text, tone)
       },
-      switchAtLimit: async (id) => {
-        const from = controller.accountOf(id)
-        const to = accounts.nextFor(from)
-        if (!to) return false
-        broker.cancelTab(id)
-        controller.notice(id, ACCOUNT_TEXTS.limitSwitched(accounts.nameOf(from), accounts.nameOf(to)), 'info')
-        return (await controller.switchAccount(id, to, { auto: true })) !== false
-      }
-    },
+      beforeSwitch: (id) => broker.cancelTab(id),
+      // What happened at a limit, for whoever has to find out why a chat did not carry on.
+      log: (message) => errorLog.write({ source: 'main', scope: 'accounts', message, at: Date.now() })
+    }),
     controller: {
       list: () => controller.list(),
       revive: (id) => controller.revive(id),
@@ -838,6 +865,14 @@ if (gotLock) void app.whenReady().then(async () => {
     if (scripted) return scripted
     return env['CLAUDE_CONFIG_DIR'] ? loadTranscript(sessionId, cwd, env) : []
   }
+  // «Переименовать»: the title into the conversation's own record. Under the
+  // fixture it only retitles the scripted session: no real file is written.
+  const realRename = createSessionRenamer()
+  const renameSession = async (sessionId: string, title: string, cwd: string, configDir?: string): Promise<void> => {
+    if (!__QCLOD_TEST_SEAMS__ || !fake) return realRename(sessionId, title, cwd, configDir)
+    const scripted = fake.sessions?.find((s) => s['sessionId'] === sessionId)
+    if (scripted) scripted['customTitle'] = title
+  }
 
   // userData/layout.json: the split, the active chat, the projects. The
   // controller and the IPC share it; every change reaches the window.
@@ -869,6 +904,7 @@ if (gotLock) void app.whenReady().then(async () => {
       transcript
     },
     serverHistory: (cwd, hostId) => serverHistory(cwd, hostId),
+    renameSession,
     onChanged: (tabs) => {
       send(CHANNELS.tabsChanged, tabs)
       tray?.rebuild()
@@ -1148,6 +1184,7 @@ if (gotLock) void app.whenReady().then(async () => {
     broker,
     layout,
     history,
+    renameSession,
     resolver: pathResolver,
     getEditorCommand: () => settings.editorCommand,
     autonomy,

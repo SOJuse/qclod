@@ -132,3 +132,75 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+/* «Все / Стартовые»: which templates the list shows. */
+.template-filter {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.template-filter .btn[aria-pressed='true'] {
+  border-color: var(--border-accent);
+  background: var(--accent-fill);
+}
+
+/* A tick or a choice with its words: the starter switch, the scope, a project. */
+.template-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.template-check span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.template-scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.template-scope legend {
+  padding: 0 var(--space-1);
+}
+
+.template-projects {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: var(--now-list-max-h);
+  margin: 0;
+  padding: 0 0 0 var(--space-5);
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+/* A starter's row with its up and down buttons beside it. */
+.template-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.template-item .template-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}

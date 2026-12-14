@@ -31,6 +31,8 @@ export type AppActionId =
   | 'templates'
   | 'saveDraftAsTemplate'
   | 'harvestTemplates'
+  // 1.1.0: стартовые промты
+  | 'starterPrompts'
 
 export interface AppActionInfo {
   id: AppActionId
@@ -62,7 +64,9 @@ export const APP_ACTIONS: AppActionInfo[] = [
   // этап 7: шаблоны
   { id: 'templates', label: 'Шаблоны' },
   { id: 'saveDraftAsTemplate', label: 'Сохранить черновик как шаблон' },
-  { id: 'harvestTemplates', label: 'Собрать мои шаблоны' }
+  { id: 'harvestTemplates', label: 'Собрать мои шаблоны' },
+  // 1.1.0: the templates' sheet on the starters — the buttons of an empty chat
+  { id: 'starterPrompts', label: 'Стартовые промты…' }
 ]
 
 /** A tooltip with keys that are not a window action, such as Enter in the input. */

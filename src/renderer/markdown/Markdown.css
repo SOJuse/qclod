@@ -47,7 +47,7 @@
 
 .md-h2 {
   font-size: var(--text-xl);
-  color: color-mix(in srgb, var(--accent) 35%, var(--text));
+  color: var(--text);
 }
 
 .md-h3 {
@@ -83,7 +83,7 @@
 }
 
 .md-list li::marker {
-  color: var(--accent);
+  color: var(--text-faint);
 }
 
 .md-list .md-list {
@@ -134,7 +134,7 @@ li.md-task {
 
 .md strong {
   font-weight: var(--weight-strong);
-  color: color-mix(in srgb, var(--accent) 22%, var(--text));
+  color: var(--text);
 }
 
 .md em {
@@ -237,7 +237,7 @@ li.md-task {
 .md-quote {
   margin: 10px 0;
   padding: 2px 0 2px 12px;
-  border-left: 2px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-left: 2px solid var(--border-strong);
   color: var(--text-dim);
 }
 

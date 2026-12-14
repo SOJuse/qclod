@@ -90,12 +90,12 @@
   --syn-punct: var(--text-dim);
 
   /* Context breakdown bar (categorical palette, dark steps). */
-  --seg-1: #3987e5;
+  --seg-1: #8f7cf0;
   --seg-2: #d95926;
   --seg-3: #199e70;
   --seg-4: #c98500;
   --seg-5: #d55181;
-  --seg-6: #9085e9;
+  --seg-6: #3987e5;
   --seg-free: var(--meter-track);
   --seg-buffer: repeating-linear-gradient(135deg, var(--meter-track) 0 3px, transparent 3px 6px);
 

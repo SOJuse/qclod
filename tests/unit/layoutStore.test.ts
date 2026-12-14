@@ -158,6 +158,49 @@ describe('LayoutStore', () => {
     expect(seen).toHaveLength(1)
   })
 
+  test('moveProject: перед другим проектом или в конец; сохраняется и сообщается один раз', () => {
+    const seen: LayoutState[] = []
+    const layout = new LayoutStore(dir, (l) => seen.push(l))
+    for (const cwd of ['C:\\A', 'C:\\B', 'C:\\C']) layout.addProject(cwd)
+    layout.patch({ projectCollapsed: { cwd: 'C:\\C', collapsed: true } })
+    seen.length = 0
+    const names = (): string[] => layout.get().projects.map((p) => p.cwd)
+
+    expect(layout.moveProject('c:\\c', 'c:\\a')).toBe(true)
+    expect(names()).toEqual(['C:\\C', 'C:\\A', 'C:\\B'])
+    // The entry moves whole: its spelling and its fold.
+    expect(layout.get().projects[0]).toEqual({ cwd: 'C:\\C', collapsed: true })
+    expect(stored().projects.map((p) => p.cwd)).toEqual(['C:\\C', 'C:\\A', 'C:\\B'])
+    expect(seen).toHaveLength(1)
+
+    expect(layout.moveProject('c:\\c', null)).toBe(true)
+    expect(names()).toEqual(['C:\\A', 'C:\\B', 'C:\\C'])
+    expect(new LayoutStore(dir, () => undefined).get().projects.map((p) => p.cwd)).toEqual(['C:\\A', 'C:\\B', 'C:\\C'])
+  })
+
+  test('moveProject: нет такого проекта, нет такого места, перед собой — false и ничего не меняет', () => {
+    const seen: LayoutState[] = []
+    const layout = new LayoutStore(dir, (l) => seen.push(l))
+    layout.addProject('C:\\A')
+    layout.addProject('/p', 'srv1')
+    const before = layout.get()
+    seen.length = 0
+
+    expect(layout.moveProject('c:\\нет', null)).toBe(false)
+    expect(layout.moveProject('c:\\a', 'c:\\нет')).toBe(false)
+    expect(layout.moveProject('c:\\a', 'c:\\a')).toBe(false)
+    // A server's project is known by its own key, not by the bare folder.
+    expect(layout.moveProject('/p', 'c:\\a')).toBe(false)
+    expect(layout.get()).toEqual(before)
+    expect(seen).toEqual([])
+
+    // Already there: true, but nothing to write or tell.
+    expect(layout.moveProject('srv1:/p', null)).toBe(true)
+    expect(seen).toEqual([])
+    expect(layout.moveProject('srv1:/p', 'c:\\a')).toBe(true)
+    expect(layout.get().projects.map((p) => p.cwd)).toEqual(['/p', 'C:\\A'])
+  })
+
   test('forgetProject с hostId убирает только проект той машины', () => {
     const layout = new LayoutStore(dir, () => undefined)
     layout.addProject('/p')

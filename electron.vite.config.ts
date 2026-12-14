@@ -31,7 +31,14 @@ export default defineConfig(({ mode }) => {
         // Minified in a release, so its comments — which name the seams it
         // reads in the e2e build — do not ship (npm run check:seams).
         minify: mode === 'production',
-        rollupOptions: { input: { index: resolve(__dirname, 'src/preload/index.ts') } }
+        // browser.js is the toolbar of «Просмотр» (src/main/browser/viewer.ts). A sandboxed
+        // preload must be one file: the two entries share no module, so no chunk is split off.
+        rollupOptions: {
+          input: {
+            index: resolve(__dirname, 'src/preload/index.ts'),
+            browser: resolve(__dirname, 'src/preload/browser.ts')
+          }
+        }
       }
     },
     renderer: {
@@ -41,10 +48,12 @@ export default defineConfig(({ mode }) => {
       build: {
         // fallback.html is the page of a window that will not start: a second,
         // separate entry, so it does not depend on the bundle that failed.
+        // browser.html is the toolbar page of «Просмотр».
         rollupOptions: {
           input: {
             index: resolve(__dirname, 'src/renderer/index.html'),
-            fallback: resolve(__dirname, 'src/renderer/fallback.html')
+            fallback: resolve(__dirname, 'src/renderer/fallback.html'),
+            browser: resolve(__dirname, 'src/renderer/browser.html')
           }
         }
       }

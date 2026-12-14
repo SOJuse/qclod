@@ -9,6 +9,11 @@
  * this produces a tree of plain data, which React renders as elements. No HTML
  * string ever exists, so no `dangerouslySetInnerHTML`, so nothing the agent
  * writes — or that a web page it read told it to write — can become markup.
+ *
+ * It follows CommonMark and GFM where a model's output meets them: fences,
+ * flanking rules of emphasis, code spans, lists with blocks inside their
+ * items, pipe tables, autolinks. Left out: setext headings (a model's «---»
+ * is a rule), indented code, reference links; raw HTML is always text.
  */
 
 export type Span =
@@ -19,14 +24,19 @@ export type Span =
   | { kind: 'strike'; spans: Span[] }
   | { kind: 'link'; href: string; spans: Span[] }
   | { kind: 'image'; src: string; alt: string }
+  /** `<br>`: the one tag a model writes for want of a markdown way, in table cells. */
+  | { kind: 'break' }
 
 export interface ListItem {
+  /** The item's first paragraph. */
   spans: Span[]
-  /** A nested list under this item, already parsed. */
+  /** What else lies under the item: nested lists, more paragraphs, code. */
   children: Block[]
   /** `- [x]` renders as a checkbox rather than a bullet. */
   checked?: boolean
 }
+
+export type Align = 'left' | 'center' | 'right' | null
 
 export type Block =
   | { kind: 'paragraph'; spans: Span[] }
@@ -35,61 +45,191 @@ export type Block =
   | { kind: 'list'; ordered: boolean; start: number; items: ListItem[] }
   | { kind: 'quote'; blocks: Block[] }
   | { kind: 'rule' }
-  | { kind: 'table'; head: Span[][]; rows: Span[][][] }
+  | { kind: 'table'; head: Span[][]; rows: Span[][][]; align: Align[] }
 
-const FENCE = /^(\s*)(`{3,}|~{3,})\s*([^\s`]*)/
-const HEADING = /^(#{1,6})\s+(.*)$/
+export interface ParseOptions {
+  /**
+   * The text is still being written: a `**` or a backtick left open at its
+   * very end is read as closed there, so the markers do not flash as text.
+   */
+  streaming?: boolean
+}
+
+const FENCE = /^(\s*)(`{3,}|~{3,})[ \t]*(.*)$/
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/
-const BULLET = /^(\s*)[-*+]\s+(.*)$/
-const ORDERED = /^(\s*)(\d{1,9})[.)]\s+(.*)$/
+const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*))?$/
 const QUOTE = /^\s*>\s?(.*)$/
-const TABLE_DIVIDER = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
 const TASK = /^\[([ xX])\]\s+(.*)$/
+const DIVIDER_CELL = /^:?-+:?$/
+
+function isBlank(line: string): boolean {
+  return line.trim() === ''
+}
 
 function indentOf(line: string): number {
   const match = /^\s*/.exec(line)
   return match ? match[0].replace(/\t/g, '    ').length : 0
 }
 
+/** The line without its first `columns` columns of indentation (a tab is four). */
+function outdent(line: string, columns: number): string {
+  let at = 0
+  let left = columns
+  while (left > 0 && at < line.length) {
+    const char = line[at]
+    if (char === ' ') left -= 1
+    else if (char === '\t') left -= 4
+    else break
+    at++
+  }
+  return line.slice(at)
+}
+
+interface Fence {
+  char: string
+  length: number
+  indent: number
+  language: string
+}
+
+/** An opening fence; a backtick one cannot carry a backtick in its info string. */
+function openFence(line: string): Fence | null {
+  const match = FENCE.exec(line)
+  if (!match) return null
+  const marker = match[2]!
+  const info = match[3]!.trim()
+  if (marker[0] === '`' && info.includes('`')) return null
+  return { char: marker[0]!, length: marker.length, indent: indentOf(line), language: info.split(/\s+/)[0] ?? '' }
+}
+
+/** The closing fence: the same character, at least as long, and nothing after it. */
+function closesFence(line: string, fence: Fence): boolean {
+  const text = line.trim()
+  if (text.length < fence.length) return false
+  for (let i = 0; i < text.length; i++) if (text[i] !== fence.char) return false
+  return true
+}
+
+/** Cells of a table row; `\|` is a pipe inside a cell, not a border. */
 function splitRow(line: string): string[] {
-  return line
-    .replace(/^\s*\|/, '')
-    .replace(/\|\s*$/, '')
-    .split('|')
-    .map((cell) => cell.trim())
+  const text = line.trim()
+  const cells: string[] = []
+  let cell = ''
+  let i = text.startsWith('|') ? 1 : 0
+  for (; i < text.length; i++) {
+    const char = text[i]!
+    if (char === '\\' && text[i + 1] === '|') {
+      cell += '|'
+      i++
+    } else if (char === '|') {
+      cells.push(cell.trim())
+      cell = ''
+    } else {
+      cell += char
+    }
+  }
+  // What follows the last border: a cell, unless the row was closed by it.
+  if (cell.trim() !== '' || !text.endsWith('|') || text === '|') cells.push(cell.trim())
+  return cells
+}
+
+/** The alignments a divider row sets, or null when the line is not one. */
+function dividerOf(line: string): Align[] | null {
+  if (!line.includes('|') || !line.includes('-')) return null
+  const cells = splitRow(line)
+  const out: Align[] = []
+  for (const cell of cells) {
+    if (!DIVIDER_CELL.test(cell)) return null
+    const left = cell.startsWith(':')
+    const right = cell.endsWith(':')
+    out.push(left && right ? 'center' : right ? 'right' : left ? 'left' : null)
+  }
+  return out.length > 0 ? out : null
+}
+
+/** A table needs its divider row, with as many columns as the head, to be a table at all. */
+function tableAt(lines: string[], i: number): { head: string[]; align: Align[] } | null {
+  const line = lines[i]!
+  const next = lines[i + 1]
+  if (next === undefined || !line.includes('|')) return null
+  const align = dividerOf(next)
+  if (!align) return null
+  const head = splitRow(line)
+  return head.length === align.length ? { head, align } : null
+}
+
+interface Marker {
+  indent: number
+  ordered: boolean
+  start: number
+  /** The column the item's own text starts at: what its further lines are indented to. */
+  contentIndent: number
+  content: string
+}
+
+function markerOf(line: string): Marker | null {
+  const match = ITEM.exec(line)
+  if (!match || RULE.test(line)) return null
+  const indent = indentOf(line)
+  const sign = match[2]!
+  const gap = match[3] ?? ''
+  const content = match[4] ?? ''
+  const ordered = sign.length > 1 || /\d/.test(sign)
+  // Five spaces and more after the sign would be indented code: the text then starts one in.
+  const spaces = content === '' || gap.includes('\t') || gap.length > 4 ? 1 : gap.length
+  return {
+    indent,
+    ordered,
+    start: ordered ? Number(sign.slice(0, -1)) : 1,
+    contentIndent: indent + sign.length + spaces,
+    content
+  }
+}
+
+/** A line that ends a paragraph by starting a block of its own. */
+function interrupts(lines: string[], i: number): boolean {
+  const line = lines[i]!
+  if (openFence(line) || HEADING.test(line) || QUOTE.test(line) || RULE.test(line)) return true
+  const marker = markerOf(line)
+  // Only a list that starts at one, with something in its first item, breaks
+  // into a paragraph: «2019. Потом» on a wrapped line is not a list.
+  if (marker && marker.content !== '' && (!marker.ordered || marker.start === 1)) return true
+  return tableAt(lines, i) !== null
 }
 
 /** Markdown is line-based above the sentence, so the block pass is too. */
-export function parseMarkdown(source: string): Block[] {
+export function parseMarkdown(source: string, options: ParseOptions = {}): Block[] {
   const lines = source.replace(/\r\n?/g, '\n').split('\n')
-  return parseBlocks(lines)
+  // Trailing blank lines are not «the end» of anything still being written.
+  while (lines.length > 0 && isBlank(lines[lines.length - 1]!)) lines.pop()
+  return parseBlocks(lines, options.streaming === true)
 }
 
-function parseBlocks(lines: string[]): Block[] {
+/** `tail`: these lines end a text still being written (see ParseOptions). */
+function parseBlocks(lines: string[], tail: boolean): Block[] {
   const blocks: Block[] = []
   let i = 0
 
   while (i < lines.length) {
     const line = lines[i]!
 
-    if (line.trim() === '') {
+    if (isBlank(line)) {
       i++
       continue
     }
 
-    const fence = FENCE.exec(line)
+    const fence = openFence(line)
     if (fence) {
-      const marker = fence[2]!
-      const language = fence[3] ?? ''
       const body: string[] = []
       i++
-      while (i < lines.length && !lines[i]!.trimStart().startsWith(marker.slice(0, 3))) {
-        body.push(lines[i]!)
+      while (i < lines.length && !closesFence(lines[i]!, fence)) {
+        body.push(outdent(lines[i]!, fence.indent))
         i++
       }
       // An unterminated fence still renders as code: the agent is mid-stream.
       if (i < lines.length) i++
-      blocks.push({ kind: 'code', language, code: body.join('\n') })
+      blocks.push({ kind: 'code', language: fence.language, code: body.join('\n') })
       continue
     }
 
@@ -101,12 +241,12 @@ function parseBlocks(lines: string[]): Block[] {
 
     const heading = HEADING.exec(line)
     if (heading) {
+      i++
       blocks.push({
         kind: 'heading',
         level: heading[1]!.length,
-        spans: parseInline(heading[2]!.replace(/\s+#+\s*$/, ''))
+        spans: parseInline((heading[2] ?? '').replace(/(^|\s+)#+\s*$/, '').trim(), tail && i >= lines.length)
       })
-      i++
       continue
     }
 
@@ -116,25 +256,28 @@ function parseBlocks(lines: string[]): Block[] {
         body.push(QUOTE.exec(lines[i]!)![1]!)
         i++
       }
-      blocks.push({ kind: 'quote', blocks: parseBlocks(body) })
+      blocks.push({ kind: 'quote', blocks: parseBlocks(body, tail && i >= lines.length) })
       continue
     }
 
-    // A table needs its divider row to be a table at all.
-    if (line.includes('|') && i + 1 < lines.length && TABLE_DIVIDER.test(lines[i + 1]!)) {
-      const head = splitRow(line).map(parseInline)
+    const table = tableAt(lines, i)
+    if (table) {
+      const width = table.head.length
       i += 2
       const rows: Span[][][] = []
-      while (i < lines.length && lines[i]!.includes('|') && lines[i]!.trim() !== '') {
-        rows.push(splitRow(lines[i]!).map(parseInline))
+      while (i < lines.length && lines[i]!.includes('|') && !isBlank(lines[i]!)) {
+        // A row is as wide as the head: short ones are padded, long ones cut.
+        const cells = splitRow(lines[i]!).slice(0, width)
+        while (cells.length < width) cells.push('')
+        rows.push(cells.map((cell) => parseInline(cell)))
         i++
       }
-      blocks.push({ kind: 'table', head, rows })
+      blocks.push({ kind: 'table', head: table.head.map((cell) => parseInline(cell)), rows, align: table.align })
       continue
     }
 
-    if (BULLET.test(line) || ORDERED.test(line)) {
-      const [list, next] = parseList(lines, i)
+    if (markerOf(line)) {
+      const [list, next] = parseList(lines, i, tail)
       blocks.push(list)
       i = next
       continue
@@ -142,167 +285,395 @@ function parseBlocks(lines: string[]): Block[] {
 
     // Everything else is a paragraph, running until a blank line or a line
     // that starts a block of its own.
-    const paragraph: string[] = []
-    while (i < lines.length) {
-      const current = lines[i]!
-      if (current.trim() === '') break
-      if (
-        FENCE.test(current) ||
-        HEADING.test(current) ||
-        QUOTE.test(current) ||
-        RULE.test(current) ||
-        BULLET.test(current) ||
-        ORDERED.test(current)
-      ) {
-        break
-      }
-      paragraph.push(current.trim())
+    const paragraph: string[] = [line.trim()]
+    i++
+    while (i < lines.length && !isBlank(lines[i]!) && !interrupts(lines, i)) {
+      paragraph.push(lines[i]!.trim())
       i++
     }
-    if (paragraph.length > 0) {
-      blocks.push({ kind: 'paragraph', spans: parseInline(paragraph.join('\n')) })
-    }
+    blocks.push({ kind: 'paragraph', spans: parseInline(paragraph.join('\n'), tail && i >= lines.length) })
   }
 
   return blocks
 }
 
-/** Reads one list, following indentation into nested lists. */
-function parseList(lines: string[], start: number): [Block, number] {
-  const first = lines[start]!
-  const ordered = ORDERED.test(first) && !BULLET.test(first)
-  const baseIndent = indentOf(first)
-  const startNumber = ordered ? Number(ORDERED.exec(first)![2]) : 1
-
+/**
+ * Reads one list. An item owns the lines indented to its text — more
+ * paragraphs, fenced code, nested lists — and, more leniently than
+ * CommonMark, any list marker indented deeper than its own: models nest
+ * under «1.» with two spaces.
+ */
+function parseList(lines: string[], start: number, tail: boolean): [Block, number] {
+  const first = markerOf(lines[start]!)!
   const items: ListItem[] = []
   let i = start
 
   while (i < lines.length) {
-    const line = lines[i]!
-    if (line.trim() === '') {
-      // A blank line ends the list unless the next line continues it.
-      const next = lines[i + 1]
-      if (next === undefined) break
-      if (!BULLET.test(next) && !ORDERED.test(next)) break
-      if (indentOf(next) < baseIndent) break
-      i++
-      continue
-    }
-
-    const bullet = BULLET.exec(line)
-    const numbered = ORDERED.exec(line)
-    if (!bullet && !numbered) break
-
-    const indent = indentOf(line)
-    if (indent < baseIndent) break
-    if (indent > baseIndent) {
-      // Deeper: it belongs to the item above, as a nested list.
-      const [nested, next] = parseList(lines, i)
-      const owner = items[items.length - 1]
-      if (owner) owner.children.push(nested)
-      else items.push({ spans: [], children: [nested] })
+    if (isBlank(lines[i]!)) {
+      // Blank lines between items do not end the list; anything else after them does.
+      let next = i
+      while (next < lines.length && isBlank(lines[next]!)) next++
+      const sibling = next < lines.length ? markerOf(lines[next]!) : null
+      if (!sibling || sibling.indent < first.indent || sibling.ordered !== first.ordered) break
       i = next
       continue
     }
 
-    const raw = bullet ? bullet[2]! : numbered![3]!
-    const task = TASK.exec(raw)
+    const marker = markerOf(lines[i]!)
+    if (!marker || marker.indent < first.indent || marker.ordered !== first.ordered) break
+
+    const body: string[] = [marker.content]
+    let fence = openFence(marker.content)
+    /** Whether the line before can be carried on by an unindented one. */
+    let prose = !fence && marker.content !== '' && !HEADING.test(marker.content)
+    i++
+
+    while (i < lines.length) {
+      const line = lines[i]!
+      if (isBlank(line)) {
+        let next = i
+        while (next < lines.length && isBlank(lines[next]!)) next++
+        if (next >= lines.length) break
+        const indent = indentOf(lines[next]!)
+        const deeper = markerOf(lines[next]!)
+        if (indent < marker.contentIndent && !(deeper && deeper.indent > marker.indent)) break
+        for (; i < next; i++) body.push('')
+        prose = false
+        continue
+      }
+
+      const indent = indentOf(line)
+      let mine: string | null = null
+      if (indent >= marker.contentIndent) {
+        mine = outdent(line, marker.contentIndent)
+      } else if (!fence) {
+        const deeper = markerOf(line)
+        if (deeper) {
+          if (deeper.indent > marker.indent) mine = outdent(line, indent)
+        } else if (prose && !interrupts(lines, i)) {
+          // A lazy continuation: the paragraph goes on without its indentation.
+          mine = line.trim()
+        }
+      }
+      if (mine === null) break
+
+      if (fence) {
+        if (closesFence(mine, fence)) fence = null
+        prose = false
+      } else {
+        fence = openFence(mine)
+        prose = !fence && !HEADING.test(mine) && !RULE.test(mine)
+      }
+      body.push(mine)
+      i++
+    }
+
+    const task = TASK.exec(body[0]!)
+    if (task) body[0] = task[2]!
+    const blocks = parseBlocks(body, tail && i >= lines.length)
+    const lead = blocks[0]
     items.push({
-      spans: parseInline(task ? task[2]! : raw),
-      children: [],
+      spans: lead?.kind === 'paragraph' ? lead.spans : [],
+      children: lead?.kind === 'paragraph' ? blocks.slice(1) : blocks,
       ...(task ? { checked: task[1]!.toLowerCase() === 'x' } : {})
     })
-    i++
   }
 
-  return [{ kind: 'list', ordered, start: startNumber, items }, i]
+  return [{ kind: 'list', ordered: first.ordered, start: first.start, items }, i]
 }
 
 // ------------------------------------------------------------------ inline
 
-/** `[words](address)`; an address with spaces goes in `<…>`, as CommonMark has it. */
-const LINK = /^\[([^\]]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/
-/** `![alt](src)`: a picture, drawn only where its file can be read (the file viewer). */
-const IMAGE = /^!\[([^\]]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/
+/** A run of `*`, `_` or `~` that may open or close emphasis; what is left of it is text. */
+interface Delimiter {
+  kind: 'delimiter'
+  char: string
+  count: number
+  /** The run's length as written: the rule of three is about it. */
+  length: number
+  canOpen: boolean
+  canClose: boolean
+}
+
+type Node = Span | Delimiter
+
+/**
+ * `[words](address)`; an address with spaces goes in `<…>`, as CommonMark has
+ * it. The words may hold one level of brackets, the address one of parentheses.
+ */
+const LINK =
+  /\[((?:[^[\]\\]|\\.|\[[^[\]]*\])*)\]\(\s*(<[^>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/y
+/** `<https://…>`: an address written as one. */
+const ANGLE_URL = /<(https?:\/\/[^\s<>]+)>/y
+const BREAK_TAG = /<br\s*\/?>/iy
+const BARE_URL = /(?:https?:\/\/|www\.)[^\s<>`]+/iy
+const ENTITY = /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,9}));/y
+/** Text that is nothing but itself, up to the next character that may mean something. */
+const PLAIN = /[^`\\![\]<&hHwW*_~]+/y
+const WORD = /[\p{L}\p{N}]/u
+const PUNCTUATION = /[\p{P}\p{S}]/u
+/** What CommonMark lets a backslash escape: ASCII punctuation, nothing else. */
+const ESCAPABLE = /[!-/:-@[-`{-~]/
+/** The start of a path from a drive or a share, after what may open it. */
+const PATH_ROOT = /["'(\[{«„“]*(?:[A-Za-z]:[\\/]|\\\\(?=[\p{L}\p{N}_$.-]))/uy
+/** How far back a backslash looks for the start of its word. */
+const PATH_LOOKBACK = 300
+
+/** The entities a model does write; anything else stays as written. */
+const ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: '\u00a0',
+  mdash: '—',
+  ndash: '–',
+  hellip: '…',
+  laquo: '«',
+  raquo: '»',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  times: '×',
+  rarr: '→',
+  larr: '←',
+  le: '≤',
+  ge: '≥',
+  ne: '≠',
+  deg: '°'
+}
 
 /** The address as written, without the `<…>` that let it hold spaces. */
 function address(raw: string): string {
   return raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw
 }
-const BARE_URL = /^(https?:\/\/[^\s<>()]+[^\s<>().,!?;:])/
+
+function isSpace(char: string | undefined): boolean {
+  return char === undefined || /\s/.test(char)
+}
+
+/**
+ * A backslash inside a Windows path is a separator, whatever follows it:
+ * `C:\Users\x\.claude\_tmp` loses nothing. So is one between a name and a
+ * dot-name (`src\.config`). CommonMark would read `\.` and `\_` as escapes.
+ */
+function isPathSeparator(source: string, at: number): boolean {
+  if (WORD.test(source[at - 1] ?? '') && source[at + 1] === '.' && WORD.test(source[at + 2] ?? '')) return true
+  let start = at
+  const floor = Math.max(0, at - PATH_LOOKBACK)
+  while (start > floor && !/\s/.test(source[start - 1]!)) start--
+  PATH_ROOT.lastIndex = start
+  const root = PATH_ROOT.exec(source)
+  // The root's own separators count too: the one of «C:\» and both of «\\share».
+  return root !== null && start + root[0].length <= at + 2
+}
+
+/**
+ * Where a bare address ends: not at the sentence's own punctuation, and not
+ * at a closing parenthesis that the address did not open (GFM).
+ */
+function trimUrl(raw: string): string {
+  let end = raw.length
+  for (;;) {
+    const last = raw[end - 1]
+    if (last === undefined) break
+    if (/[?!.,:;*_~'"»”’…]/.test(last)) {
+      end--
+      continue
+    }
+    if (last === ')') {
+      let depth = 0
+      for (let i = 0; i < end; i++) {
+        if (raw[i] === '(') depth++
+        else if (raw[i] === ')') depth--
+      }
+      if (depth < 0) {
+        end--
+        continue
+      }
+    }
+    break
+  }
+  return raw.slice(0, end)
+}
+
+/** One leading and one trailing space go, when both are there and the code is not all spaces. */
+function codeText(raw: string): string {
+  const text = raw.replace(/\n/g, ' ')
+  return text.length > 1 && text.startsWith(' ') && text.endsWith(' ') && text.trim() !== '' ? text.slice(1, -1) : text
+}
 
 /**
  * Spans inside a line. Code wins over everything else — inside backticks the
  * asterisks are asterisks, which is exactly why the agent put them there.
+ *
+ * `tail`: the source ends a text still being written (see ParseOptions).
  */
-export function parseInline(source: string): Span[] {
-  const spans: Span[] = []
+export function parseInline(source: string, tail = false): Span[] {
+  const nodes: Node[] = []
+  const length = source.length
   let text = ''
   let i = 0
+  /** Backtick runs of these lengths have no closer further on: not looked for twice. */
+  const unclosed = new Set<number>()
 
   const flush = (): void => {
     if (text !== '') {
-      spans.push({ kind: 'text', text })
+      nodes.push({ kind: 'text', text })
       text = ''
     }
   }
+  const push = (node: Node): void => {
+    flush()
+    nodes.push(node)
+  }
+  const match = (pattern: RegExp): RegExpExecArray | null => {
+    pattern.lastIndex = i
+    return pattern.exec(source)
+  }
 
-  while (i < source.length) {
-    const rest = source.slice(i)
+  while (i < length) {
+    const plain = match(PLAIN)
+    if (plain) {
+      text += plain[0]
+      i += plain[0].length
+      continue
+    }
     const char = source[i]!
 
     if (char === '`') {
-      const ticks = /^`+/.exec(rest)![0]
-      const close = source.indexOf(ticks, i + ticks.length)
+      let run = 1
+      while (source[i + run] === '`') run++
+      let close = -1
+      if (!unclosed.has(run)) {
+        // Only a run of the same length closes it.
+        let at = i + run
+        while (at < length) {
+          const tick = source.indexOf('`', at)
+          if (tick === -1) break
+          let end = tick
+          while (source[end] === '`') end++
+          if (end - tick === run) {
+            close = tick
+            break
+          }
+          at = end
+        }
+        if (close === -1) unclosed.add(run)
+      }
       if (close !== -1) {
-        flush()
-        spans.push({ kind: 'code', text: source.slice(i + ticks.length, close).trim() })
-        i = close + ticks.length
+        push({ kind: 'code', text: codeText(source.slice(i + run, close)) })
+        i = close + run
         continue
       }
+      if (tail && run < 3) {
+        // Still being written: what follows is code already, the marker alone is nothing yet.
+        const rest = source.slice(i + run)
+        if (rest.trim() !== '') push({ kind: 'code', text: rest })
+        i = length
+        continue
+      }
+      text += source.slice(i, i + run)
+      i += run
+      continue
     }
 
-    if (char === '\\' && i + 1 < source.length) {
-      text += source[i + 1]
-      i += 2
+    if (char === '\\') {
+      const next = source[i + 1]
+      if (next !== undefined && ESCAPABLE.test(next) && !isPathSeparator(source, i)) {
+        text += next
+        i += 2
+      } else {
+        text += char
+        i++
+      }
       continue
     }
 
     if (char === '!' && source[i + 1] === '[') {
-      const image = IMAGE.exec(rest)
+      LINK.lastIndex = i + 1
+      const image = LINK.exec(source)
       if (image) {
-        flush()
-        spans.push({ kind: 'image', src: address(image[2]!), alt: image[1]! })
-        i += image[0].length
+        push({ kind: 'image', src: address(image[2]!), alt: image[1]! })
+        i += 1 + image[0].length
         continue
       }
     }
 
     if (char === '[') {
-      const link = LINK.exec(rest)
+      const link = match(LINK)
       if (link) {
-        flush()
-        spans.push({ kind: 'link', href: address(link[2]!), spans: parseInline(link[1]!) })
+        push({ kind: 'link', href: address(link[2]!), spans: parseInline(link[1]!) })
         i += link[0].length
         continue
       }
     }
 
-    if (char === 'h') {
-      const url = BARE_URL.exec(rest)
+    if (char === '<') {
+      const url = match(ANGLE_URL)
       if (url) {
-        flush()
-        spans.push({ kind: 'link', href: url[1]!, spans: [{ kind: 'text', text: url[1]! }] })
-        i += url[1]!.length
+        push({ kind: 'link', href: url[1]!, spans: [{ kind: 'text', text: url[1]! }] })
+        i += url[0].length
+        continue
+      }
+      const br = match(BREAK_TAG)
+      if (br) {
+        push({ kind: 'break' })
+        i += br[0].length
         continue
       }
     }
 
-    const emphasis = readEmphasis(source, i)
-    if (emphasis) {
-      flush()
-      spans.push(emphasis.span)
-      i = emphasis.next
+    if (char === '&') {
+      const entity = match(ENTITY)
+      if (entity) {
+        const code = entity[1] ? Number(entity[1]) : entity[2] ? parseInt(entity[2], 16) : -1
+        const named = entity[3] !== undefined && Object.hasOwn(ENTITIES, entity[3]) ? ENTITIES[entity[3]] : undefined
+        const decoded = named ?? (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : undefined)
+        if (decoded !== undefined) {
+          text += decoded
+          i += entity[0].length
+          continue
+        }
+      }
+    }
+
+    if ((char === 'h' || char === 'H' || char === 'w' || char === 'W') && !WORD.test(source[i - 1] ?? '')) {
+      const found = match(BARE_URL)
+      const url = found ? trimUrl(found[0]) : ''
+      const www = /^www\./i.test(url)
+      // «www.» alone is no address: it needs a host with a dot in it.
+      if (www ? /^www\.[^\s./]+\.[^\s./]/i.test(url) : /^https?:\/\/[^\s/]/i.test(url)) {
+        push({ kind: 'link', href: www ? `http://${url}` : url, spans: [{ kind: 'text', text: url }] })
+        i += url.length
+        continue
+      }
+    }
+
+    if (char === '*' || char === '_' || char === '~') {
+      let run = 1
+      while (source[i + run] === char) run++
+      const before = source[i - 1]
+      const after = source[i + run]
+      const beforePunct = before !== undefined && PUNCTUATION.test(before)
+      const afterPunct = after !== undefined && PUNCTUATION.test(after)
+      const left = !isSpace(after) && (!afterPunct || isSpace(before) || beforePunct)
+      const right = !isSpace(before) && (!beforePunct || isSpace(after) || afterPunct)
+      // «_» inside a word is the word's own: snake_case_name.
+      const canOpen = char === '_' ? left && (!right || beforePunct) : left
+      const canClose = char === '_' ? right && (!left || afterPunct) : right
+      // Still being written: a marker with nothing after it yet is not shown.
+      if (tail && run >= 2 && i + run === length && !canClose) {
+        i += run
+        continue
+      }
+      if ((canOpen || canClose) && (char !== '~' || run === 2)) {
+        push({ kind: 'delimiter', char, count: run, length: run, canOpen, canClose })
+      } else {
+        text += source.slice(i, i + run)
+      }
+      i += run
       continue
     }
 
@@ -311,46 +682,106 @@ export function parseInline(source: string): Span[] {
   }
 
   flush()
-  return spans
+  return resolveEmphasis(nodes, tail)
 }
 
-interface Emphasis {
-  span: Span
-  next: number
+function wrap(char: string, strong: boolean, spans: Span[]): Span {
+  if (char === '~') return { kind: 'strike', spans }
+  return strong ? { kind: 'strong', spans } : { kind: 'em', spans }
 }
 
-function readEmphasis(source: string, at: number): Emphasis | null {
-  for (const [marker, kind] of [
-    ['***', 'strong'],
-    ['___', 'strong'],
-    ['**', 'strong'],
-    ['__', 'strong'],
-    ['~~', 'strike'],
-    ['*', 'em'],
-    ['_', 'em']
-  ] as const) {
-    if (!source.startsWith(marker, at)) continue
+/** What is left of the delimiters is the characters they were; neighbours of text become one text. */
+function settle(nodes: Node[]): Span[] {
+  const out: Span[] = []
+  for (const node of nodes) {
+    const span: Span | null =
+      node.kind !== 'delimiter' ? node : node.count > 0 ? { kind: 'text', text: node.char.repeat(node.count) } : null
+    if (!span) continue
+    const last = out[out.length - 1]
+    if (span.kind === 'text' && last?.kind === 'text') out[out.length - 1] = { kind: 'text', text: last.text + span.text }
+    else out.push(span)
+  }
+  return out
+}
 
-    // `snake_case_word` is not emphasis: an underscore between word characters
-    // belongs to the identifier, not to markdown.
-    if (marker === '_' || marker === '__') {
-      const before = at > 0 ? source[at - 1]! : ' '
-      if (/\w/.test(before)) continue
+/**
+ * Pairs the delimiter runs the way CommonMark does («process emphasis»): each
+ * closer takes the nearest opener of its character, two characters make
+ * strong and one emphasis, and what a pair encloses is settled before the
+ * pair itself — so `*a **b** c*` nests instead of crossing.
+ */
+function resolveEmphasis(nodes: Node[], tail: boolean): Span[] {
+  /** Below this index there is no opener of the character: a closer does not look there again. */
+  const bottom: Record<string, number> = { '*': 0, _: 0, '~': 0 }
+  let at = 0
+
+  while (at < nodes.length) {
+    const closer = nodes[at]!
+    if (closer.kind !== 'delimiter' || !closer.canClose || closer.count === 0) {
+      at++
+      continue
     }
 
-    const close = source.indexOf(marker, at + marker.length)
-    if (close === -1) continue
-    const inner = source.slice(at + marker.length, close)
-    if (inner.trim() === '') continue
+    let openerAt = -1
+    let skipped = false
+    for (let j = at - 1; j >= bottom[closer.char]!; j--) {
+      const opener = nodes[j]!
+      if (opener.kind !== 'delimiter' || opener.char !== closer.char || !opener.canOpen || opener.count === 0) continue
+      // The rule of three: a run that both opens and closes does not pair
+      // with one whose length makes their sum a multiple of three.
+      const odd =
+        (closer.canOpen || opener.canClose) &&
+        (opener.length + closer.length) % 3 === 0 &&
+        !(opener.length % 3 === 0 && closer.length % 3 === 0)
+      if (odd || (closer.char === '~' && (opener.count !== 2 || closer.count !== 2))) {
+        skipped = true
+        continue
+      }
+      openerAt = j
+      break
+    }
 
-    const spans = parseInline(inner)
-    const span: Span =
-      kind === 'strike'
-        ? { kind: 'strike', spans }
-        : kind === 'strong'
-          ? { kind: 'strong', spans }
-          : { kind: 'em', spans }
-    return { span, next: close + marker.length }
+    if (openerAt === -1) {
+      if (!skipped) bottom[closer.char] = at
+      // It may still open something further on; as a closer it is spent.
+      if (!closer.canOpen) closer.canClose = false
+      at++
+      continue
+    }
+
+    const opener = nodes[openerAt] as Delimiter
+    const strong = closer.char === '~' || (opener.count >= 2 && closer.count >= 2)
+    const used = strong ? 2 : 1
+    opener.count -= used
+    closer.count -= used
+    const inner = settle(nodes.splice(openerAt + 1, at - openerAt - 1))
+    nodes.splice(openerAt + 1, 0, wrap(closer.char, strong, inner))
+    at = openerAt + 2
+    for (const char of Object.keys(bottom)) bottom[char] = Math.min(bottom[char]!, openerAt + 1)
+    if (opener.count === 0) {
+      nodes.splice(openerAt, 1)
+      at--
+    }
+    if (closer.count === 0) nodes.splice(at, 1)
   }
-  return null
+
+  if (tail) closeTail(nodes)
+  return settle(nodes)
+}
+
+/**
+ * Still being written: a `**` or `~~` opened and not yet closed takes what
+ * follows it; one with nothing after it yet is not shown. A single `*` or `_`
+ * is left alone — «*.ts» is too often not emphasis to guess at.
+ */
+function closeTail(nodes: Node[]): void {
+  for (let j = nodes.length - 1; j >= 0; j--) {
+    const node = nodes[j]!
+    if (node.kind !== 'delimiter' || !node.canOpen || node.count < 2) continue
+    const inner = settle(nodes.splice(j + 1))
+    const strong = wrap(node.char, true, inner)
+    // «***»: strong inside emphasis, as it will be once closed.
+    const span = node.count >= 3 && node.char !== '~' ? wrap(node.char, false, [strong]) : strong
+    nodes.splice(j, 1, ...(inner.length > 0 ? [span] : []))
+  }
 }

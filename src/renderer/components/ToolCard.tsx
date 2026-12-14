@@ -29,8 +29,16 @@ function mainArg(
     const path = input[key]
     if (typeof path === 'string' && path !== '') return { text: item.target, mono: false, path }
   }
+  // A call the ribbon found no target for still says what it was about.
+  for (const key of ARG_KEYS) {
+    const value = input[key]
+    if (item.target === '' && typeof value === 'string' && value !== '') return { text: value.split('\n')[0] ?? '', mono: false }
+  }
   return { text: item.target, mono: false }
 }
+
+/** Input fields that name what a call is about, for tools with no path, pattern or command. */
+const ARG_KEYS = ['skill', 'query', 'task_id', 'shell_id', 'bash_id', 'subject'] as const
 
 /**
  * One tool call.

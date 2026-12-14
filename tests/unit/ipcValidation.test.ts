@@ -487,6 +487,9 @@ describe('mergeDefaults', () => {
     autoAnswerMinutes: 5,
     openAtLogin: true,
     chrome: true,
+    sidebarPast: false,
+    sidebarDetails: false,
+    openLinks: 'claude',
     voice: { model: 'gigaam-v3', replacements: null },
     defaults: { permissionMode: 'acceptEdits' }
   }

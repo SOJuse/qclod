@@ -34,6 +34,14 @@ function groupCategory(item: RibbonItem): ToolCategory | null {
   return GROUPED.has(category) ? category : null
 }
 
+/**
+ * Text that is only line breaks — what a model streams between a thought and a
+ * call: no row (it would be an empty band), and no break in a run of calls.
+ */
+export function isBlankText(item: RibbonItem): boolean {
+  return item.kind === 'agentText' && item.text.trim() === ''
+}
+
 /** A permission already answered: a line that rides along inside a run, like thinking. */
 function isAnsweredPermission(item: RibbonItem): boolean {
   return item.kind === 'permission' && item.state !== 'pending'
@@ -89,6 +97,7 @@ export function groupRows(rows: RibbonItem[], isOpen: (item: RibbonItem) => bool
 
   for (const item of rows) {
     if (isOpen(item)) continue
+    if (isBlankText(item)) continue
     const own = groupCategory(item)
     if (own !== null) {
       if (category !== own) flush()

@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { auditContrast } from './helpers/contrast'
-import { expectFocusRing, launchQclod } from './helpers/launch'
+import { expectFocusRing, launchQclod, SIDEBAR_PAST } from './helpers/launch'
 import { shot } from './helpers/shot'
+import { onlyOn } from './helpers/platform'
 
 const DAY = 24 * 60 * 60 * 1000
 const THREE_SESSIONS = {
@@ -47,6 +48,8 @@ function missingAgentProfile(): string {
 interface Screen {
   name: string
   env?: () => Record<string, string>
+  /** App settings the screen starts with (launchQclod's `settings`). */
+  settings?: Record<string, unknown>
   script?: unknown
   open: (win: Page) => Promise<void>
 }
@@ -82,6 +85,8 @@ const SCREENS: Screen[] = [
   {
     name: 'история в боковой панели',
     env: () => HISTORY_ENV,
+    // 1.1.0: the past rows are off by default («Прошлые чаты в боковой панели»).
+    settings: SIDEBAR_PAST,
     open: async (win) => {
       await expect(win.locator('[data-testid="sidebar-session"]')).toHaveCount(3, { timeout: 15000 })
     }
@@ -125,9 +130,14 @@ const SCREENS: Screen[] = [
 
 for (const s of SCREENS) {
   test(`контраст текста ≥ 4.5:1 — ${s.name}`, async () => {
+    if (s.name === 'установка') onlyOn('win32', 'экран установки с кнопкой «Установить» (winget/npm) есть только на Windows; на Mac — команда для Терминала')
     const env = s.env?.()
     const own = env?.['QCLOD_USER_DATA']
-    const { app, win } = await launchQclod({ ...(env ? { env } : {}), ...(s.script ? { script: s.script } : {}) })
+    const { app, win } = await launchQclod({
+      ...(env ? { env } : {}),
+      ...(s.script ? { script: s.script } : {}),
+      ...(s.settings ? { settings: s.settings } : {})
+    })
     try {
       await s.open(win)
       // Past the sheets' fade-in: opacity mid-way would blend the colours being measured.
@@ -193,6 +203,7 @@ test('«Сохранено» — цвет статуса у галочки, сл
 })
 
 test('проверка установки не прошла — одна строка с причиной, не тишина', async () => {
+  onlyOn('win32', 'экран установки с кнопкой «Установить» (winget/npm) есть только на Windows; на Mac — команда для Терминала')
   const profile = missingAgentProfile()
   const { app, win } = await launchQclod({
     env: { QCLOD_USER_DATA: profile, QCLOD_FAKE_INSTALL: JSON.stringify({ methods: ['winget'], results: [] }) }
@@ -342,13 +353,19 @@ test.describe('снимки для владельца', () => {
   /** Launches, runs the scenario, takes one shot after the fade-ins settle, closes. */
   async function take(
     name: string,
-    opts: { script?: unknown; env?: Record<string, string>; size?: { width: number; height: number } },
+    opts: {
+      script?: unknown
+      env?: Record<string, string>
+      size?: { width: number; height: number }
+      settings?: Record<string, unknown>
+    },
     scenario: (win: Page) => Promise<void>
   ): Promise<void> {
     const { app, win } = await launchQclod({
       size: opts.size ?? SIZE,
       ...(opts.script ? { script: opts.script } : {}),
-      ...(opts.env ? { env: opts.env } : {})
+      ...(opts.env ? { env: opts.env } : {}),
+      ...(opts.settings ? { settings: opts.settings } : {})
     })
     try {
       await scenario(win)
@@ -540,17 +557,19 @@ test.describe('снимки для владельца', () => {
     })
   })
   test('18 история в боковой панели', async () => {
-    await take('18-история', { env: HISTORY_ENV }, async (win) => {
+    await take('18-история', { env: HISTORY_ENV, settings: SIDEBAR_PAST }, async (win) => {
       await expect(win.locator('[data-testid="sidebar-session"]')).toHaveCount(3, { timeout: 15000 })
     })
   })
   test('19 история, загрузка', async () => {
-    await take('19-история-загрузка', { env: { QCLOD_FAKE_SLOW: '{"projects:history":6000}' } }, async (win) => {
+    const env = { QCLOD_FAKE_SLOW: '{"projects:history":6000}' }
+    await take('19-история-загрузка', { env, settings: SIDEBAR_PAST }, async (win) => {
       await expect(win.locator('[data-testid="sidebar"] [data-state="loading"]')).toContainText('Загружаю…')
     })
   })
   test('20 история, ошибка', async () => {
-    await take('20-история-ошибка', { env: { QCLOD_FAKE_FAIL: '{"projects:history":"нет доступа"}' } }, async (win) => {
+    const env = { QCLOD_FAKE_FAIL: '{"projects:history":"нет доступа"}' }
+    await take('20-история-ошибка', { env, settings: SIDEBAR_PAST }, async (win) => {
       await expect(win.locator('[data-testid="sidebar"] [data-state="error"]')).toContainText('нет доступа', {
         timeout: 10000
       })

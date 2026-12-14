@@ -43,6 +43,8 @@ import {
   sanitizePlanDecision,
   sanitizeQuestionNotes,
   sanitizeTabPatch,
+  sanitizeId,
+  sanitizeSessionTitle,
   sanitizeCardId,
   sanitizeSubagentText
 } from './tabs/sanitize'
@@ -66,6 +68,8 @@ export interface AgentIpcDeps {
   layout: LayoutStore
   /** Past conversations of a folder, for a project in the sidebar. */
   history: Pick<TabHistory, 'list'>
+  /** «Переименовать» on a past conversation: the title into its record (the main profile's). */
+  renameSession?: (sessionId: string, title: string, cwd: string) => Promise<void>
   /** The per-tab autonomy cores (stage 3). */
   autonomy?: Pick<AutonomyHost, 'hold' | 'answerNow' | 'remoteWanted'>
   /** Stage 6: a server project's past conversations, from its relay. */
@@ -86,6 +90,9 @@ function isString(value: unknown): value is string {
 
 /** No path in a chat is this long; a longer string is not worth a stat. */
 const MAX_RAW_LENGTH = 1024
+
+/** A project's key is its folder, lower-cased, with a server's id before it: no longer than this. */
+const MAX_PROJECT_KEY = 4500
 
 /** No model name is this long; a longer string is not worth sending to the SDK. */
 const MAX_MODEL_LENGTH = 200
@@ -176,6 +183,14 @@ export function registerAgentIpc(deps: AgentIpcDeps): void {
   ipcMain.handle(CHANNELS.tabsUpdate, (_e, id: unknown, patch: unknown) => {
     if (!isString(id)) return undefined
     return controller.update(id, sanitizeTabPatch(patch))
+  })
+
+  // A chat's place among the chats of its project: before another of them, or last (null).
+  ipcMain.handle(CHANNELS.tabsMove, (_e, id: unknown, beforeId: unknown): boolean => {
+    const moved = sanitizeId(id)
+    const before = beforeId === null ? null : sanitizeId(beforeId)
+    if (moved === null || (beforeId !== null && before === null)) return false
+    return controller.move(moved, before)
   })
 
   ipcMain.handle(CHANNELS.tabsRestart, async (_e, id: unknown) => {
@@ -441,6 +456,40 @@ export function registerAgentIpc(deps: AgentIpcDeps): void {
     layout.forgetProject(cwd, open, hostId === '' ? undefined : hostId)
     return layout.get()
   })
+
+  // A project's place in the sidebar, by `projectKey`: before another project, or last (null).
+  ipcMain.handle(CHANNELS.projectMove, (_e, key: unknown, beforeKey: unknown): LayoutState => {
+    const isKey = (v: unknown): v is string => isString(v) && v !== '' && v.length <= MAX_PROJECT_KEY
+    if (!isKey(key) || (beforeKey !== null && !isKey(beforeKey))) return layout.get()
+    // The folders of open chats that are no project yet are saved first, in the order shown.
+    for (const tab of controller.list()) layout.addProject(tab.cwd, tab.server?.hostId)
+    layout.moveProject(key, beforeKey)
+    return layout.get()
+  })
+
+  // «Переименовать» on a past conversation of a known local folder. A server's
+  // relay has no rename; false — nothing was written.
+  ipcMain.handle(
+    CHANNELS.projectRenameSession,
+    async (_e, cwd: unknown, sessionId: unknown, title: unknown, hostId: unknown): Promise<boolean> => {
+      const id = sanitizeId(sessionId)
+      const clean = sanitizeSessionTitle(title)
+      if (id === null || clean === null || !deps.renameSession) return false
+      if (hostId !== undefined && hostId !== '') return false
+      const folder = knownFolder(cwd, undefined)
+      if (folder === null) return false
+      // A chat that is in the conversation takes the name too, and writes it itself.
+      const open = controller.list().find((tab) => tab.lastSessionId === id && !tab.server)
+      if (open) return controller.rename(open.id, clean) !== undefined
+      try {
+        await deps.renameSession(id, clean, folder)
+        return true
+      } catch (err) {
+        console.warn('[history] разговор не переименован:', err instanceof Error ? err.message : String(err))
+        return false
+      }
+    }
+  )
 
   ipcMain.handle(
     CHANNELS.projectHistory,

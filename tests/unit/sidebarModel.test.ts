@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { buildSidebar, chatOrder, nextPanes } from '../../src/renderer/chat/sidebarModel'
+import { buildSidebar, chatOrder, dropBefore, nextPanes, stepBefore } from '../../src/renderer/chat/sidebarModel'
 import type { ProjectEntry, SessionSummary, TabState } from '../../src/shared/types'
 
 const tab = (id: string, cwd: string, lastSessionId?: string): TabState => ({
@@ -83,5 +83,51 @@ describe('buildSidebar: прошлые, пока их перечитывают (
     })
     expect(sidebar[0]?.past).toBe('loading')
     expect(sidebar[1]?.past).toBe('loading')
+  })
+})
+
+describe('порядок строк: шаг с клавиатуры и перетаскивание', () => {
+  const order = ['a', 'b', 'c']
+
+  test('stepBefore: вверх — перед предыдущей, вниз — перед той, что через одну, с края — никуда', () => {
+    expect(stepBefore(order, 'b', -1)).toBe('a')
+    expect(stepBefore(order, 'c', -1)).toBe('b')
+    expect(stepBefore(order, 'a', -1)).toBeUndefined()
+    expect(stepBefore(order, 'a', 1)).toBe('c')
+    // The last place has no row to go before.
+    expect(stepBefore(order, 'b', 1)).toBeNull()
+    expect(stepBefore(order, 'c', 1)).toBeUndefined()
+    expect(stepBefore(order, 'нет', 1)).toBeUndefined()
+    expect(stepBefore(['a'], 'a', 1)).toBeUndefined()
+  })
+
+  test('dropBefore: верхняя половина — перед строкой, нижняя — после неё', () => {
+    expect(dropBefore(order, 'c', 'a', false)).toBe('a')
+    expect(dropBefore(order, 'c', 'a', true)).toBe('b')
+    expect(dropBefore(order, 'a', 'c', true)).toBeNull()
+    expect(dropBefore(order, 'a', 'c', false)).toBe('c')
+  })
+
+  test('dropBefore: на своё же место — некуда (линии нет)', () => {
+    // On itself, either half.
+    expect(dropBefore(order, 'b', 'b', false)).toBeUndefined()
+    expect(dropBefore(order, 'b', 'b', true)).toBeUndefined()
+    // Just under the row above, just over the row below.
+    expect(dropBefore(order, 'b', 'a', true)).toBeUndefined()
+    expect(dropBefore(order, 'b', 'c', false)).toBeUndefined()
+    expect(dropBefore(order, 'c', 'c', true)).toBeUndefined()
+    expect(dropBefore(order, 'чужая', 'a', false)).toBeUndefined()
+    expect(dropBefore(order, 'a', 'чужая', false)).toBeUndefined()
+  })
+
+  test('порядок чатов в tabs — порядок Ctrl+Tab: переставленный чат идёт следом', () => {
+    const tabs = [tab('a', 'C:\\p'), tab('b', 'C:\\q'), tab('c', 'C:\\p')]
+    const projects = [project('C:\\p'), project('C:\\q')]
+    expect(chatOrder(buildSidebar(tabs, projects, {}))).toEqual(['a', 'c', 'b'])
+    // TabController.move('c', 'a') puts c before a in tabs.
+    const moved = [tabs[2]!, tabs[0]!, tabs[1]!]
+    expect(chatOrder(buildSidebar(moved, projects, {}))).toEqual(['c', 'a', 'b'])
+    // The projects' own order is layout.projects'.
+    expect(chatOrder(buildSidebar(moved, [...projects].reverse(), {}))).toEqual(['b', 'c', 'a'])
   })
 })

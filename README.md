@@ -9,7 +9,7 @@
 Tabs and splits, live subagent graphs, context & limit meters, SSH servers, a built-in account-protection tunnel —
 everything the `claude` CLI does, with the controls an engineer actually wants on screen.
 
-[![Release](https://img.shields.io/github/v/release/SOJuse/qclod?style=flat-square&color=5a8bff&label=release)](https://github.com/SOJuse/qclod/releases/latest)
+[![Release](https://img.shields.io/github/v/release/SOJuse/qclod?style=flat-square&color=9d8cff&label=release)](https://github.com/SOJuse/qclod/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/SOJuse/qclod/total?style=flat-square&color=4cc38a)](https://github.com/SOJuse/qclod/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/SOJuse/qclod/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/SOJuse/qclod/actions/workflows/ci.yml)
 ![Windows](https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows&logoColor=white)
@@ -149,16 +149,19 @@ Requirements: **Node 22+**, npm. Works from a Mac or a Windows machine.
 ```bash
 npm ci
 npm run dev            # the app with hot reload
+npm run dev:mac        # the same, showing the Mac look on Windows (dev:win: the reverse)
 npm run typecheck
 npx vitest run         # unit tests
 npm run test:e2e       # builds the e2e bundle, drives the real window against a fake SDK
+npm run test:visual    # compares the main screens with the pixel baselines of this system
+npm run mac:shots      # downloads what the Mac runner drew for the current branch
 ```
 
 Every e2e run talks to a **fake Claude Agent SDK** (`tests/fixtures/fake-sdk`) — no account, no tokens, deterministic.
 
-**Writing on a Mac, shipping to Windows too:**
+**One codebase, two systems.** The full guide — the daily loop, how the Mac is checked without a Mac, pixel baselines, the rule for platform code, the release checklist — is in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (in Russian).
 
-- Every pull request and push to `main` runs `typecheck` + unit tests and the e2e suite on **macOS and Windows** (`.github/workflows/ci.yml`).
+- Every pull request and push to `main` runs `typecheck` + unit tests, the e2e suite and the pixel baselines on **macOS and Windows** (`.github/workflows/ci.yml`); all of it gates the merge.
 - Push a branch named `ci/<anything>` to get full installers (`.exe` + `.dmg`) as workflow artifacts without publishing a release.
 - To click through the Windows build by hand on Apple Silicon, use Windows 11 ARM in Parallels/UTM — it runs the x64 installer through emulation.
 - Shortcuts in e2e use `ControlOrMeta+…`, so the same spec runs on both platforms.

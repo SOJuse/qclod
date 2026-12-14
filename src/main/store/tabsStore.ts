@@ -35,6 +35,7 @@ export function saveTabs(dir: string, tabs: PersistedTab[]): void {
     id: tab.id,
     cwd: tab.cwd,
     title: tab.title,
+    ...(tab.titleCustom === true ? { titleCustom: true as const } : {}),
     overrides: sanitizeOverrides(tab.overrides),
     ...(typeof tab.lastSessionId === 'string' ? { lastSessionId: tab.lastSessionId } : {}),
     ...autonomyField(tab.autonomy),
@@ -62,6 +63,8 @@ export function loadTabs(dir: string): LoadedTab[] {
       id: record['id'],
       cwd: record['cwd'],
       title: typeof record['title'] === 'string' ? record['title'] : record['cwd'],
+      // The person's own title only with a title to go with it.
+      ...(record['titleCustom'] === true && typeof record['title'] === 'string' ? { titleCustom: true as const } : {}),
       overrides: sanitizeOverrides(record['overrides']),
       ...(typeof record['lastSessionId'] === 'string'
         ? { lastSessionId: record['lastSessionId'] }

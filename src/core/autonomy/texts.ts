@@ -1,4 +1,4 @@
-import { CRASH_MAX, LIMIT_CONTINUES_MAX } from './constants'
+import { CRASH_MAX, LIMIT_CONTINUES_MAX, SWITCH_PROBE_SILENCE_MS } from './constants'
 import type { AutonomyNotice } from './types'
 
 /**
@@ -14,6 +14,24 @@ function dayAndClock(ms: number): string {
   const day = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', day: 'numeric', month: 'long' }).format(ms)
   return `${day}, ${clock(ms)}`
 }
+
+/**
+ * Учётки: why the account a chat was moved to did not take the work — the
+ * tail of the host's ribbon line, so no capital letter and no full stop.
+ */
+export const SWITCH_PROBE_TEXTS = {
+  notLoggedIn: 'вход не выполнен или истёк',
+  died: 'процесс Claude Code завершился',
+  silent: `нет ответа ${Math.round(SWITCH_PROBE_SILENCE_MS / 1000)} секунд`,
+  turnFailed: 'ход закончился ошибкой',
+  /** `code` — the SDK's own name of an assistant error (`authentication_failed`, `billing_error`, …). */
+  turnError: (code: string): string =>
+    code === 'authentication_failed'
+      ? 'вход не выполнен или истёк'
+      : code === 'billing_error'
+        ? 'проблема с оплатой подписки'
+        : `ошибка «${code}»`
+} as const
 
 const CRASH_COUNT = `из ${CRASH_MAX} за 10 минут`
 

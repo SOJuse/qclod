@@ -74,6 +74,55 @@ describe('templates IPC', () => {
   })
 })
 
+describe('templates IPC: стартовые промты', () => {
+  test('стартовый шаблон сохраняется с проектами и местом', async () => {
+    const saved = (await call(CHANNELS.templatesSave, {
+      title: 'Изучи',
+      body: 'Изучи {{project}}',
+      starter: true,
+      projects: ['c:\\work\\app', 'srv1:/home/u/p']
+    })) as PromptTemplate
+    expect(saved).toMatchObject({ starter: true, projects: ['c:\\work\\app', 'srv1:/home/u/p'], order: 0 })
+    expect((sent[0]![1] as PromptTemplate[])[0]).toEqual(saved)
+  })
+
+  test('неверные стартовые поля — черновик не принят', async () => {
+    const base = { title: 'т', body: 'текст' }
+    expect(await call(CHANNELS.templatesSave, { ...base, starter: 'yes' })).toBeNull()
+    expect(await call(CHANNELS.templatesSave, { ...base, starter: 1 })).toBeNull()
+    expect(await call(CHANNELS.templatesSave, { ...base, starter: true, projects: 'c:\\a' })).toBeNull()
+    expect(await call(CHANNELS.templatesSave, { ...base, starter: true, projects: ['c:\\a', 42] })).toBeNull()
+    expect(await call(CHANNELS.templatesSave, { ...base, starter: true, projects: [''] })).toBeNull()
+    expect(await call(CHANNELS.templatesSave, { ...base, starter: true, projects: ['x'.repeat(1101)] })).toBeNull()
+    expect(await call(CHANNELS.templatesSave, { ...base, starter: true, order: 'первый' })).toBeNull()
+    expect(await call(CHANNELS.templatesSave, { ...base, starter: true, order: Number.NaN })).toBeNull()
+    expect(sent).toEqual([])
+  })
+
+  test('проекты: повторы убраны, сверх предела отрезано; чужие поля не сохраняются', async () => {
+    const projects = ['p0', 'p0', ...Array.from({ length: 80 }, (_v, i) => `p${i}`)]
+    const saved = (await call(CHANNELS.templatesSave, { title: 'т', body: 'текст', starter: true, projects, чужое: 1 })) as PromptTemplate
+    expect(saved.projects).toHaveLength(50)
+    expect(saved.projects!.slice(0, 2)).toEqual(['p0', 'p1'])
+    expect(Object.keys(saved).sort()).toEqual(['body', 'createdAt', 'id', 'order', 'origin', 'projects', 'starter', 'title', 'updatedAt'])
+  })
+
+  test('templatesSaveMany меняет порядок стартовых по id', async () => {
+    const a = (await call(CHANNELS.templatesSave, { title: 'А', body: 'раз', starter: true })) as PromptTemplate
+    const b = (await call(CHANNELS.templatesSave, { title: 'Б', body: 'два', starter: true })) as PromptTemplate
+    expect(
+      await call(CHANNELS.templatesSaveMany, [
+        { id: a.id, title: a.title, body: a.body, order: 1 },
+        { id: b.id, title: b.title, body: b.body, order: 0 }
+      ])
+    ).toBe(2)
+    const list = (await call(CHANNELS.templatesList)) as PromptTemplate[]
+    expect(list).toHaveLength(2)
+    expect(list.find((t) => t.id === a.id)!.order).toBe(1)
+    expect(list.find((t) => t.id === b.id)!.order).toBe(0)
+  })
+})
+
 describe('harvest IPC', () => {
   test('исключения — массив строк не длиннее 200, иначе []', async () => {
     handlers.clear()
@@ -108,5 +157,14 @@ describe('sanitizeTemplateDraft', () => {
       origin: 'harvest'
     })
     expect(sanitizeTemplateDraft({ body: '\n\nпервая\nвторая' })!.title).toBe('первая')
+    // 1.1.0: the starter fields pass as they are when they are right.
+    expect(sanitizeTemplateDraft({ body: 'т', starter: false, projects: [], order: -2.5 })).toEqual({
+      title: 'т',
+      body: 'т',
+      origin: 'manual',
+      starter: false,
+      projects: [],
+      order: -2.5
+    })
   })
 })

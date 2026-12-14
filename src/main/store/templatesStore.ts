@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TEMPLATE_LIMITS, type PromptTemplate, type TemplateDraft } from '../../shared/types'
-import { isTemplateId, sanitizeTemplateDraft } from '../tabs/sanitize'
+import { isTemplateId, isTemplateOrder, sanitizeTemplateDraft, sanitizeTemplateProjects } from '../tabs/sanitize'
+
+type StarterFields = Pick<PromptTemplate, 'starter' | 'projects' | 'order'>
 
 /** `{ version: 1, templates: PromptTemplate[] }` in userData: the owner's data, not a setting (решение 2). */
 export const TEMPLATES_FILE = 'templates.json'
@@ -32,7 +34,26 @@ function readEntry(value: unknown): PromptTemplate | null {
   if (typeof title !== 'string' || title.trim() === '') return null
   const draft = sanitizeTemplateDraft({ title, body, origin })
   if (!draft) return null
-  return { id, title: draft.title, body: draft.body, origin, createdAt, updatedAt }
+  return { id, title: draft.title, body: draft.body, origin, createdAt, updatedAt, ...readStarter(value) }
+}
+
+/**
+ * The starter fields of a stored entry. A file from before 1.1.0 has none; a
+ * wrong one is dropped alone and the template stays. Projects and a place
+ * mean something for a starter only.
+ */
+function readStarter(value: Record<string, unknown>): StarterFields {
+  if (value['starter'] !== true) return {}
+  const out: StarterFields = { starter: true }
+  const raw = value['projects']
+  const projects = Array.isArray(raw)
+    ? sanitizeTemplateProjects(
+        raw.filter((v) => typeof v === 'string' && v.length > 0 && v.length <= TEMPLATE_LIMITS.projectKey)
+      )
+    : null
+  if (projects && projects.length > 0) out.projects = projects
+  if (isTemplateOrder(value['order'])) out.order = value['order']
+  return out
 }
 
 function readTemplatesFile(file: string): FileRead {
@@ -157,12 +178,16 @@ export class TemplateLibrary {
     const known = draft.id !== undefined ? this.templates.findIndex((t) => t.id === draft.id) : -1
     if (known >= 0) {
       const prev = this.templates[known]!
+      const { starter: _starter, projects: _projects, order: _order, ...plain } = prev
+      // Moving a button or changing where it shows is not an edit: «newest first» keeps its order.
+      const edited = draft.title !== prev.title || draft.body !== prev.body
       const next: PromptTemplate = {
-        ...prev,
+        ...plain,
         title: draft.title,
         body: draft.body,
         origin: draft.origin ?? prev.origin,
-        updatedAt: now
+        updatedAt: edited ? now : prev.updatedAt,
+        ...this.starterFields(draft, prev)
       }
       this.templates[known] = next
       return next
@@ -176,10 +201,24 @@ export class TemplateLibrary {
       body: draft.body,
       origin: draft.origin ?? 'manual',
       createdAt: now,
-      updatedAt: now
+      updatedAt: now,
+      ...this.starterFields(draft)
     }
     this.templates.push(created)
     return created
+  }
+
+  /** The starter fields after a save: what the draft leaves out stays as `prev` had it. */
+  private starterFields(draft: TemplateDraft, prev?: PromptTemplate): StarterFields {
+    if (!(draft.starter ?? prev?.starter === true)) return {}
+    const projects = draft.projects ?? prev?.projects ?? []
+    // A new button goes after the ones there are.
+    const last = this.templates.reduce((max, t) => (t.starter && t.order !== undefined ? Math.max(max, t.order) : max), -1)
+    return {
+      starter: true,
+      ...(projects.length > 0 ? { projects } : {}),
+      order: draft.order ?? prev?.order ?? last + 1
+    }
   }
 
   private commit(): void {

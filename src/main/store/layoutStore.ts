@@ -221,6 +221,24 @@ export class LayoutStore {
   }
 
   /**
+   * The project (by its `projectKey`) takes the place before the one named by
+   * `beforeKey`, or the last place (null). False — nothing moved: no such
+   * project, no such place, or before itself.
+   */
+  moveProject(key: string, beforeKey: string | null): boolean {
+    const keyOf = (e: ProjectEntry): string => projectKey(e.cwd, e.hostId)
+    const moved = this.state.projects.find((e) => keyOf(e) === key)
+    if (!moved || key === beforeKey) return false
+    const rest = this.state.projects.filter((e) => e !== moved)
+    const at = beforeKey === null ? rest.length : rest.findIndex((e) => keyOf(e) === beforeKey)
+    if (at === -1) return false
+    const next = copyLayout(this.state)
+    next.projects = [...rest.slice(0, at), moved, ...rest.slice(at)].map((p) => ({ ...p }))
+    this.commit(next)
+    return true
+  }
+
+  /**
    * Drops panes whose chat is gone and gives the rest the row in their old
    * proportions. A dead active chat is forgotten; who becomes active is the
    * controller's to say.

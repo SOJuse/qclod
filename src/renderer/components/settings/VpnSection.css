@@ -5,6 +5,39 @@
   margin: var(--space-1) 0 var(--space-2);
 }
 
+/* 1.1.0: «Порт» — the switch, the field, the address to paste elsewhere. */
+.vpn-port-switch {
+  width: max-content;
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+.vpn-port-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+}
+
+.vpn-port-row .field {
+  width: 120px;
+  font-family: var(--font-mono);
+}
+
+.vpn-port-address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
+
+.vpn-port-address code {
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+
 /* 1.0.3: the sites one per row — search, add, remove. */
 .vpn-sites-tools {
   display: flex;

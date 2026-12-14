@@ -7,10 +7,23 @@ import type { Page } from '@playwright/test'
 export const TRAFFIC_LIGHTS = { x: 14, y: 13 }
 
 /**
+ * For launchQclod: the Mac's look on a machine that is not a Mac, through the
+ * app's own seam (QCLOD_LOOK_PLATFORM) — the window is told it is on a Mac
+ * before React starts, so TitleBar, key labels and CSS are all a Mac's, not
+ * only the attribute. On a real Mac: nothing to change.
+ *   launchQclod({ ...macLook() }); await asMac(win, process.platform !== 'darwin')
+ */
+export function macLook(): { look?: 'darwin' } {
+  return process.platform === 'darwin' ? {} : { look: 'darwin' }
+}
+
+/**
  * Marks the traffic lights' place with three circles, so the checks below can
  * measure against it. `imitate`: on a machine that is not a Mac, also make the
  * page a Mac's — data-platform="darwin" on <html> and none of our own window
  * buttons, as TitleBar renders there. On a real Mac the circles are invisible.
+ * A window launched with macLook() is a Mac's already; `imitate` then only
+ * draws the circles (the attribute and the hidden buttons change nothing).
  */
 export async function asMac(win: Page, imitate: boolean): Promise<void> {
   await win.evaluate(

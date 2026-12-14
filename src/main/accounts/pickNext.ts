@@ -9,6 +9,8 @@ export interface Candidate {
   limitedUntil?: number
   /** Последние окна лимитов учётки, если какой-то её чат их видел. */
   limits?: { fiveHour: LimitWindow | null; sevenDay: LimitWindow | null }
+  /** Чат уже переходил на неё при лимите, и она не ответила: такую не берём. */
+  broken?: boolean
 }
 
 /** A window seen full and not reset yet. */
@@ -32,7 +34,7 @@ export function nextAccount(list: readonly Candidate[], currentId: string, now: 
   for (let step = 1; step <= list.length; step++) {
     const c = list[(at + step) % list.length]
     if (!c || c.id === currentId) continue
-    if (c.loggedIn !== true || exhausted(c, now)) continue
+    if (c.loggedIn !== true || c.broken === true || exhausted(c, now)) continue
     return c.id
   }
   return null

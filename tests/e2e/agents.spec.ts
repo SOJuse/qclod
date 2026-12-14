@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launchQclod } from './helpers/launch'
+import { launchQclod, SIDEBAR_PAST } from './helpers/launch'
 import { shot } from './helpers/shot'
 import { resumedSession, writeTranscript } from '../fixtures/transcript.mjs'
 
@@ -386,6 +386,8 @@ test('прошлый разговор с подагентом Explore (фикс�
   const DAY = 24 * 60 * 60 * 1000
   const { app, win } = await launchQclod({
     script: { steps: [] },
+    // 1.1.0: opened from the sidebar's past rows, which are off by default.
+    settings: SIDEBAR_PAST,
     env: {
       CLAUDE_CONFIG_DIR: configDir,
       QCLOD_FAKE_HISTORY: JSON.stringify({

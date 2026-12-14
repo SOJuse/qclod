@@ -203,6 +203,17 @@
   color: var(--text);
 }
 
+.tool-output-actions {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.tool-list-more {
+  align-self: flex-start;
+  font-size: var(--text-sm);
+}
+
 .tool-pre {
   margin: 0;
   padding: var(--space-2);
@@ -256,7 +267,8 @@
   flex-direction: column;
 }
 
-.tool-result-url {
+.tool-result-url,
+.tool-result-snippet {
   color: var(--text-dim);
 }
 
@@ -325,6 +337,10 @@
   scrollbar-color: var(--border) transparent;
 }
 
+.diff.is-whole {
+  max-height: none;
+}
+
 .tool-numbered {
   padding: var(--space-1) 0;
 }
@@ -333,6 +349,24 @@
   margin-top: var(--space-1);
   padding-top: var(--space-1);
   border-top: 1px dashed var(--border);
+}
+
+/* Between two hunks: how much of the file lies unchanged between them. */
+.diff-gap {
+  margin: var(--space-1) 0;
+  padding: var(--gap-hair) var(--space-2);
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+  color: var(--text-faint);
+}
+
+/* Hunks built from the call's input have no line numbers of the file. */
+.diff.is-unnumbered .diff-no {
+  display: none;
+}
+
+.diff.is-unnumbered .diff-note {
+  padding-left: var(--space-2);
 }
 
 .diff-line,

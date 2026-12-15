@@ -1,4 +1,4 @@
-import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { test, expect, _electron as electron, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -367,6 +367,14 @@ test('в сплите у каждой панели своя side-panel с кон
   }
 })
 
+/**
+ * A press on a pane's header that is a press on nothing else: its status word.
+ * The header's middle is not that — in a narrow header the buttons reach it
+ * (the Git one grows with its count of changed files), and the click opened
+ * the terminal, which then took Ctrl+ for itself.
+ */
+const headerOf = (pane: Locator): Locator => pane.locator('[data-testid="chat-header"] [data-testid="chat-header-status"]')
+
 /** Two chats side by side in a window of this width; the left one active. */
 async function splitOfTwo(width: number) {
   const other = mkdtempSync(join(tmpdir(), 'qclod-split-'))
@@ -379,7 +387,7 @@ async function splitOfTwo(width: number) {
   await win.locator('[data-testid="toggle-split"]').click()
   const panes = win.locator('[data-testid="chat-pane"]')
   await expect(panes).toHaveCount(2)
-  await panes.first().locator('[data-testid="chat-header"]').click()
+  await headerOf(panes.first()).click()
   await expect(panes.first()).toHaveClass(/is-focused/)
   const done = async (): Promise<void> => {
     await close(app, profile)
@@ -402,12 +410,12 @@ test('S2-R23: в широком сплите у каждой половины с
     await expect(rightPanel).toHaveAttribute('data-mode', 'docked')
 
     // Ctrl+\ acts on the active half only: the right one, then the left one again.
-    await right.locator('[data-testid="chat-header"]').click()
+    await headerOf(right).click()
     await expect(right).toHaveClass(/is-focused/)
     await win.keyboard.press('ControlOrMeta+Backslash')
     await expect(rightPanel).toHaveCount(0)
     await expect(leftPanel).toHaveCount(0)
-    await left.locator('[data-testid="chat-header"]').click()
+    await headerOf(left).click()
     await win.keyboard.press('ControlOrMeta+Backslash')
     await expect(leftPanel).toHaveAttribute('data-mode', 'docked')
     await expect(rightPanel).toHaveCount(0)

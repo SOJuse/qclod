@@ -17,6 +17,36 @@ export function isSafeExternalUrl(url: string): boolean {
   return EXTERNAL_PROTOCOLS.has(parsed.protocol)
 }
 
+/**
+ * 1.1.0: «Просмотр» — the one place a web page is shown. Its pages live in a
+ * session partition of their own, sandboxed and with no preload, so the
+ * app-wide navigation guard below is not theirs: this rule is.
+ */
+export const VIEWER_PARTITION = 'persist:qclod-browser'
+
+/** What a frame inside a page may be given besides the web: inline documents, never a file or a handler. */
+const VIEWER_FRAME_PROTOCOLS = new Set(['https:', 'http:', 'about:', 'blob:', 'data:'])
+
+/**
+ * May a page of «Просмотр» navigate there? The page itself — http(s) only;
+ * a frame in it — also about:blank/srcdoc, blob: and data:. Never file:,
+ * javascript: or a registered protocol handler.
+ */
+export function mayViewerNavigate(url: string, isMainFrame: boolean): boolean {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return false
+  }
+  return (isMainFrame ? EXTERNAL_PROTOCOLS : VIEWER_FRAME_PROTOCOLS).has(parsed.protocol)
+}
+
+/** What a page of «Просмотр» may be granted: writing to the clipboard («Copy» buttons), nothing else. */
+export function viewerPermission(permission: string): boolean {
+  return permission === 'clipboard-sanitized-write'
+}
+
 function samePath(a: string, b: string): boolean {
   return normalize(a).toLowerCase() === normalize(b).toLowerCase()
 }

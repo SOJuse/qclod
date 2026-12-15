@@ -178,8 +178,8 @@ describe('release.yml', () => {
   test('без тега: сборка без публикации и артефакты', () => {
     expect(workflow).toContain('run: npm run dist\n')
     expect(workflow).toContain('npm run dist:mac')
-    // relay .gz, win, the mac title bar's pictures, mac
-    expect(workflow.match(/upload-artifact@v4/g)).toHaveLength(4)
+    // relay .gz, win, what win's packaged check left on failure, the mac title bar's pictures, mac
+    expect(workflow.match(/upload-artifact@v4/g)).toHaveLength(5)
     expect(workflow).toContain('name: mac-shots')
 
     expect(workflow).toContain('retention-days: 7')

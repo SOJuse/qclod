@@ -1,6 +1,7 @@
 import { Brain } from 'lucide-react'
 import { seconds } from '../../shared/format'
 import type { RibbonItem } from '../../shared/types'
+import { useStickyOpen } from '../chat/stickyOpen'
 
 type Thinking = Extract<RibbonItem, { kind: 'thinking' }>
 
@@ -12,8 +13,9 @@ function thinkingLabel(item: Thinking): string {
 
 /** Folded while it streams and after: the text is there for whoever wants it. */
 export function ThinkingRow({ item }: { item: Thinking }): JSX.Element {
+  const [open, setOpen] = useStickyOpen(`thinking:${item.id}`, false)
   return (
-    <details className="thinking">
+    <details className="thinking" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="thinking-head" data-testid="thinking-head">
         <Brain size={14} aria-hidden="true" />
         {thinkingLabel(item)}

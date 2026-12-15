@@ -2,7 +2,7 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launchQclod } from './helpers/launch'
+import { launchQclod, SIDEBAR_DETAILS } from './helpers/launch'
 
 /**
  * Учётки, end to end on the fake SDK: an account added and logged in from
@@ -40,7 +40,9 @@ test('учётка из настроек: вход, смена у чата — �
   const claude = claudeDir()
   const { app, win, profile } = await launchQclod({
     script: { sessionId: SESSION, steps: [], nextTurn: [{ kind: 'text', text: 'ответ' }] },
-    env: { CLAUDE_CONFIG_DIR: claude }
+    env: { CLAUDE_CONFIG_DIR: claude },
+    // 1.1.0: the account word on a chat's row is a detail, off by default.
+    settings: SIDEBAR_DETAILS
   })
   try {
     // One account: nothing about accounts in the chat.

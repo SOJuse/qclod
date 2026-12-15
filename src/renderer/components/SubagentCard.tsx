@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useStickyOpen } from '../chat/stickyOpen'
 import { Check, CircleAlert, CircleDashed, CircleStop, LoaderCircle, type LucideIcon } from 'lucide-react'
 import { compactNumber, plural, seconds } from '../../shared/format'
 import type { RibbonItem, SubagentState } from '../../shared/types'
@@ -81,7 +82,7 @@ export function SubagentCard({
   cwd: string
   tabId: string
 }): JSX.Element {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useStickyOpen(`agent:${item.id}`, false)
   const [shown, setShown] = useState(STEP_PAGE)
 
   const stepCount = steps.reduce((n, step) => (isStep(step) ? n + 1 : n), 0)

@@ -88,6 +88,22 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
       - run: npm run typecheck
+      # The setup tests and the packaged app below look for a real Claude Code
+      # where its installers put it (findAgent unwraps npm's claude.cmd); the
+      # runner has none. Into %APPDATA%\npm, as on a person's machine, and on PATH.
+      - name: Claude Code
+        run: |
+          npm install -g --prefix "$env:APPDATA\npm" @anthropic-ai/claude-code
+          "$env:APPDATA\npm" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - run: npx vitest run
+      # The packaged app itself, before anything is published: the e2e package
+      # (a release build has no fake SDK) started as a person starts it — the
+      # bridge comes up, the local terminal opens (tests/e2e/packaged.spec.ts).
+      # The same check the mac job makes.
+      - run: npm run dist:e2e
+      - run: npx playwright test packaged --project=e2e
+        env:
+          QCLOD_PACKAGED_EXE: dist-e2e/win-unpacked/Qclod.exe
       # By tag: a draft release first, the relay into it, then the installer;
       # the release is made visible only with the relay already in it (F23).
       - name: draft release
@@ -132,6 +148,16 @@ jobs:
             dist/latest.yml
             dist-relay/*.gz
           if-no-files-found: error
+      # What the packaged app's check left when it failed (its last screenshot).
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-packaged-e2e
+          path: tests/.artifacts/
+          # .artifacts starts with a dot: upload-artifact skips such paths unless told.
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: ignore
   mac:
     needs: win
     runs-on: macos-latest
@@ -167,7 +193,7 @@ jobs:
           printf '#!/bin/sh\necho "2.0.0 (Claude Code)"\n' > "$RUNNER_TEMP/fake-claude/claude"
           chmod +x "$RUNNER_TEMP/fake-claude/claude"
           echo "$RUNNER_TEMP/fake-claude" >> "$GITHUB_PATH"
-      - run: npx playwright test packaged mac
+      - run: npx playwright test packaged mac --project=e2e
         env:
           QCLOD_PACKAGED_EXE: dist-e2e/mac-arm64/Qclod.app/Contents/MacOS/Qclod
       # The real title bar at three widths and in a split (mac.spec.ts), to look at.

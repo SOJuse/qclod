@@ -23,11 +23,12 @@ import {
   type VoiceSettings
 } from '../../shared/voice'
 import { clip } from '../../shared/format'
-import { parseSites } from '../../shared/vpn'
+import { cleanTitle, MAX_TITLE } from '../../shared/chatTitle'
+import { isUserPort, parseSites } from '../../shared/vpn'
+import { isLinkOpenMode } from '../../shared/webLinks'
 import { isInsidePasteDir } from '../files/imagePaste'
 import { isSafeSshTarget } from '../ssh/sshArgs'
 
-const MAX_TITLE = 200
 const OVERRIDE_KEYS = ['model', 'permissionMode', 'extraFlags', 'effort'] as const
 
 function isString(value: unknown): value is string {
@@ -103,7 +104,9 @@ const BOOLEAN_SETTINGS = [
   'closeToTray',
   'panelOpen',
   'openAtLogin',
-  'chrome'
+  'chrome',
+  'sidebarPast',
+  'sidebarDetails'
 ] as const
 /** «Авто-да» waits at least a minute and at most an hour before answering by itself. */
 const AUTO_ANSWER_MINUTES_MIN = 1
@@ -194,6 +197,8 @@ export function sanitizeSettingsFields(
   ) {
     out.autoAnswerMinutes = minutes
   }
+  // 1.1.0: «Открывать ссылки» — one of the three known values.
+  if (isLinkOpenMode(value['openLinks'])) out.openLinks = value['openLinks']
   return out
 }
 
@@ -257,6 +262,24 @@ export function sanitizeTabPatch(value: unknown): Partial<TabState> {
     patch.overrides = sanitizeOverrides(value['overrides'])
   }
   return patch
+}
+
+/** No id of a chat, a conversation or a server is this long. */
+const MAX_ID = 200
+
+/** An id as the window may name one: a short string, never a path. Null — not one. */
+export function sanitizeId(value: unknown): string | null {
+  if (!isString(value) || value === '' || value.length > MAX_ID) return null
+  return /[\\/\0\r\n]/.test(value) || value === '.' || value === '..' ? null : value
+}
+
+/**
+ * The title the person gives a past conversation: one clean line (cleanTitle).
+ * Null — not a string, longer than a title can be, or nothing left of it.
+ */
+export function sanitizeSessionTitle(value: unknown): string | null {
+  if (!isString(value) || value.length > MAX_TITLE) return null
+  return cleanTitle(value) || null
 }
 
 /** A thumbnail is a small picture, inline; anything longer is not one. */
@@ -604,10 +627,14 @@ const TEMPLATE_AUTO_TITLE = 60
  */
 export function sanitizeTemplateDraft(value: unknown): TemplateDraft | null {
   if (!isPlainObject(value)) return null
-  const { id, title, body, origin } = value
+  const { id, title, body, origin, starter, projects, order } = value
   if (!isString(body)) return null
   const text = body.trim()
   if (text === '' || text.length > TEMPLATE_LIMITS.body) return null
+  if (starter !== undefined && typeof starter !== 'boolean') return null
+  if (order !== undefined && !isTemplateOrder(order)) return null
+  const scope = projects === undefined ? undefined : sanitizeTemplateProjects(projects)
+  if (scope === null) return null
   if (title !== undefined && !isString(title)) return null
   let name = (title ?? '').trim()
   if (name.length > TEMPLATE_LIMITS.title) return null
@@ -617,7 +644,26 @@ export function sanitizeTemplateDraft(value: unknown): TemplateDraft | null {
   }
   if (id !== undefined && (!isString(id) || !TEMPLATE_ID.test(id))) return null
   const draft: TemplateDraft = { title: name, body: text, origin: origin === 'harvest' ? 'harvest' : 'manual' }
+  if (starter !== undefined) draft.starter = starter
+  if (scope !== undefined) draft.projects = scope
+  if (order !== undefined) draft.order = order
   return id !== undefined ? { id: id as string, ...draft } : draft
+}
+
+/** A starter's place among the buttons: any finite number. */
+export function isTemplateOrder(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+/**
+ * A starter's projects: an array of project keys, no key twice, at most
+ * TEMPLATE_LIMITS.projects of them (the rest dropped). Not an array, or a
+ * key that is not a short non-empty string — null.
+ */
+export function sanitizeTemplateProjects(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null
+  if (!value.every((v) => isString(v) && v.length > 0 && v.length <= TEMPLATE_LIMITS.projectKey)) return null
+  return [...new Set(value as string[])].slice(0, TEMPLATE_LIMITS.projects)
 }
 
 /** At most this many projects left out of «Собрать мои шаблоны». */
@@ -649,6 +695,8 @@ export interface VpnOptionsPatch {
   /** Защита аккаунта. */
   strict?: boolean
   alignLocale?: boolean
+  /** 1.1.0: «Порт»: a whole number 1024…65535, or null for «Авто». */
+  fixedPort?: number | null
 }
 
 export function sanitizeVpnOptions(value: unknown): VpnOptionsPatch {
@@ -658,6 +706,7 @@ export function sanitizeVpnOptions(value: unknown): VpnOptionsPatch {
   if (typeof o['autoConnect'] === 'boolean') out.autoConnect = o['autoConnect']
   if (typeof o['strict'] === 'boolean') out.strict = o['strict']
   if (typeof o['alignLocale'] === 'boolean') out.alignLocale = o['alignLocale']
+  if (o['fixedPort'] === null || isUserPort(o['fixedPort'])) out.fixedPort = o['fixedPort']
   // 1.0.3: «Только Claude» / «Claude + сайты»
   if (o['mode'] === 'claude' || o['mode'] === 'sites') out.mode = o['mode']
   if (o['sites'] === 'defaults') out.sites = 'defaults'

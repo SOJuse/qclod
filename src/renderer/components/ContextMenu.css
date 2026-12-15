@@ -1,0 +1,76 @@
+/* A menu at a point of the window (ContextMenu.tsx): a row's right click, a «…». */
+
+.context-menu {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: var(--path-menu-min-w);
+  max-width: var(--path-menu-max-w);
+  padding: var(--space-1);
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-menu);
+  animation: context-menu-in var(--dur-fast) var(--ease);
+}
+
+@keyframes context-menu-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--menu-row-h);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.context-menu-item:disabled {
+  color: var(--text-faint);
+}
+
+.context-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.context-menu-keys {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-family: inherit;
+  font-size: var(--text-xs);
+}
+
+/* Focus moves between the rows, and the chosen row is it: hover fill and the
+   ring's colour and width as a stripe on the left (the row is .ring-on-parent).
+   The menu is the .ring-host and keeps its own shadow under the ring. */
+.context-menu:has(.ring-on-parent:focus-visible) {
+  box-shadow: var(--focus-ring), var(--shadow-menu);
+}
+
+.context-menu-item.is-active {
+  background: var(--surface-hover);
+  box-shadow: inset var(--focus-ring-width) 0 0 var(--focus-ring-color);
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .context-menu {
+    animation: none;
+  }
+}

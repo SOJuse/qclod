@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import type { HotkeyRegistration } from '../../../shared/types'
+import { LINK_OPEN_LABEL, LINK_OPEN_MODES, type LinkOpenMode } from '../../../shared/webLinks'
 import { reasonOf, StateView } from '../../ui/StateView'
 import { Field, Group, retryIn, save, Toggle } from './parts'
 import type { SettingsSectionProps } from './types'
@@ -59,6 +60,38 @@ export function WindowSection({ settings, patch }: SettingsSectionProps): JSX.El
           onChange={(closeToTray) => save(patch, { closeToTray })}
         />
       )}
+      {/* 1.1.0: the sidebar is projects and their chats; the rest is asked for here. */}
+      <Toggle
+        id="sidebarPast"
+        label="Прошлые чаты в боковой панели"
+        checked={settings.sidebarPast}
+        onChange={(sidebarPast) => save(patch, { sidebarPast })}
+      />
+      <Toggle
+        id="sidebarDetails"
+        label="Подробности в строках чатов"
+        checked={settings.sidebarDetails}
+        onChange={(sidebarDetails) => save(patch, { sidebarDetails })}
+      />
+      {/* 1.1.0: «Просмотр» — Qclod's own window for a page, through the VPN when it is on. */}
+      <Field label="Открывать ссылки">
+        <select
+          className="field"
+          data-testid="setting-openLinks"
+          value={settings.openLinks}
+          onChange={(e) => save(patch, { openLinks: e.target.value as LinkOpenMode })}
+        >
+          {LINK_OPEN_MODES.map((mode) => (
+            <option key={mode} value={mode}>
+              {LINK_OPEN_LABEL[mode]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <p className="settings-hint">
+        «В Qclod» — в окне «Просмотр»: с включённым VPN страница идёт через его туннель. Вход в аккаунт всегда открывается в
+        браузере. Правая кнопка на ссылке — выбрать место для неё одной.
+      </p>
     </Group>
   )
 }

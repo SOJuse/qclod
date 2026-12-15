@@ -90,18 +90,21 @@ describe('Sidebar', () => {
     expect(html).toContain('title="Закрыть чат (Ctrl+W)"')
   })
 
-  test('у проекта без чатов есть «Убрать из списка», у проекта с чатом — нет', () => {
+  // 1.1.0: every project has its «…»; what is in the menu (and «Убрать из списка» being
+  // off while chats are open) is in sidebarDom.test.ts — the menu is drawn only when opened.
+  test('у каждого проекта есть «…», с чатами и без; закрытое меню ничего не рисует', () => {
     const html = render([project('C:\\a', { chats: [chat('a', 'C:\\a')] }), project('C:\\b')])
-    expect(projectHtml(html, 'c:\\a')).not.toContain('project-forget')
-    expect(projectHtml(html, 'c:\\a')).not.toContain('project-menu')
-    expect(projectHtml(html, 'c:\\b')).toContain('data-testid="project-forget"')
-    expect(projectHtml(html, 'c:\\b')).toContain('Убрать из списка')
+    expect(projectHtml(html, 'c:\\a')).toContain('data-testid="project-menu"')
+    expect(projectHtml(html, 'c:\\b')).toContain('data-testid="project-menu"')
+    expect(html).toContain('aria-label="Меню проекта a"')
+    expect(html).not.toContain('project-forget')
+    expect(html).not.toContain('role="menu"')
   })
 
   test('свёрнутый проект не рисует строк, шеврон говорит aria-expanded="false"', () => {
     const html = render([
       project('C:\\a', { collapsed: true, chats: [chat('a', 'C:\\a')], past: [session(1), session(2)] })
-    ])
+    ], { showPast: true })
     expect(count(html, 'tab')).toBe(0)
     expect(count(html, 'sidebar-session')).toBe(0)
     expect(html).not.toContain('sidebar-past-head')
@@ -119,7 +122,8 @@ describe('Sidebar', () => {
 
   test('прошлых семь — видно пять и «Показать ещё»', () => {
     const past = [1, 2, 3, 4, 5, 6, 7].map(session)
-    const html = render([project('C:\\a', { chats: [chat('a', 'C:\\a')], past })])
+    // 1.1.0: the past list is off by default (sidebarPast); these pin what it is when asked for.
+    const html = render([project('C:\\a', { chats: [chat('a', 'C:\\a')], past })], { showPast: true })
     expect(html).toContain('data-testid="sidebar-past-head"')
     expect(html).toContain('Прошлые')
     expect(count(html, 'sidebar-session')).toBe(5)
@@ -130,30 +134,47 @@ describe('Sidebar', () => {
   })
 
   test('пять прошлых — без «Показать ещё»; нет прошлых — нет и подзаголовка', () => {
-    const five = render([project('C:\\a', { past: [1, 2, 3, 4, 5].map(session) })])
+    const five = render([project('C:\\a', { past: [1, 2, 3, 4, 5].map(session) })], { showPast: true })
     expect(count(five, 'sidebar-session')).toBe(5)
     expect(five).not.toContain('sidebar-more')
-    const none = render([project('C:\\a', { past: [] })])
+    const none = render([project('C:\\a', { past: [] })], { showPast: true })
     expect(none).not.toContain('sidebar-past-head')
   })
 
   test('без заголовка строка прошлого — первые 60 символов первого сообщения', () => {
     const long = 'а'.repeat(70)
-    const html = render([project('C:\\a', { past: [{ ...session(1), title: '', firstMessage: long }] })])
+    const html = render([project('C:\\a', { past: [{ ...session(1), title: '', firstMessage: long }] })], {
+      showPast: true
+    })
     expect(html).toContain(`>${'а'.repeat(60)}<`)
     expect(html).not.toContain('а'.repeat(61))
   })
 
   test('история читается — «Загружаю…»', () => {
-    const html = render([project('C:\\a', { past: 'loading' })])
+    const html = render([project('C:\\a', { past: 'loading' })], { showPast: true })
     expect(html).toContain('Загружаю…')
     expect(count(html, 'sidebar-session')).toBe(0)
   })
 
   test('история не прочиталась — причина по-русски и «Повторить»', () => {
-    const html = render([project('C:\\a', { past: { error: 'нет доступа' } })])
+    const html = render([project('C:\\a', { past: { error: 'нет доступа' } })], { showPast: true })
     expect(html).toContain('Не удалось прочитать историю')
     expect(html).toContain('Повторить')
+  })
+
+  test('по умолчанию — только проекты и открытые чаты: ни прошлых, ни мелких подписей', () => {
+    const html = render([
+      project('C:\\a', {
+        chats: [chat('a', 'C:\\a', { remote: { state: 'on' } })],
+        past: [session(1), session(2)],
+        remote: { hostId: 'h1', label: 'сервер', color: 'accent' }
+      })
+    ])
+    expect(count(html, 'tab')).toBe(1)
+    for (const gone of ['sidebar-past-head', 'sidebar-session', 'past-when', 'sidebar-more', 'tab-remote', 'tab-account', 'project-remote']) {
+      expect(html, gone).not.toContain(gone)
+    }
+    expect(html).not.toContain('Прошлые')
   })
 
   test('над списком — «Новый чат» с подсказкой Ctrl+T', () => {
@@ -163,7 +184,10 @@ describe('Sidebar', () => {
   })
 
   test('проект на сервере — чип с меткой, цвет атрибутом, без style', () => {
-    const html = render([project('C:\\a', { remote: { hostId: 'h1', label: 'сервер', color: 'blue' } })])
+    // 1.1.0: the chip is one of the row's details (sidebarDetails), off by default.
+    const html = render([project('C:\\a', { remote: { hostId: 'h1', label: 'сервер', color: 'blue' } })], {
+      details: true
+    })
     expect(html).toContain('data-testid="project-remote"')
     expect(html).toContain('data-color="blue"')
     expect(html).not.toContain('data-colour')
@@ -172,7 +196,9 @@ describe('Sidebar', () => {
   })
 
   test('строки чатов и прошлых сессий перетаскиваются сами (П10)', () => {
-    const html = render([project('C:\\a', { chats: [chat('a', 'C:\\a')], past: [session(1)] })])
+    const html = render([project('C:\\a', { chats: [chat('a', 'C:\\a')], past: [session(1)] })], { showPast: true })
+    // 1.1.0: a project's row drags too, up and down the list.
+    expect(html).toMatch(/<div[^>]*data-testid="project"[^>]*draggable="true"|<div[^>]*draggable="true"[^>]*data-testid="project"/)
     expect(html).toMatch(/<div[^>]*data-testid="tab"[^>]*draggable="true"|<div[^>]*draggable="true"[^>]*data-testid="tab"/)
     expect(html).toMatch(/<button[^>]*draggable="true"[^>]*data-testid="sidebar-session"|<button[^>]*data-testid="sidebar-session"[^>]*draggable="true"/)
   })

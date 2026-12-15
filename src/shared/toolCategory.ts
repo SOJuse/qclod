@@ -1,25 +1,15 @@
-// Tool categories (spec 5.3): drive the icon, the left rule and the label of an action card.
+// Tool categories (spec 5.3): drive the icon and the left rule of an action card, and how a run of calls folds.
 // An error is a card state, not a category.
 
 export type ToolCategory = 'read' | 'search' | 'edit' | 'command' | 'agent' | 'mcp' | 'plan' | 'other'
 
-export const CATEGORY_LABEL: Record<ToolCategory, string> = {
-  read: 'Чтение',
-  search: 'Поиск',
-  edit: 'Правка',
-  command: 'Команда',
-  agent: 'Агент',
-  mcp: 'MCP',
-  plan: 'План',
-  other: 'Инструмент'
-}
-
 const RULES: ReadonlyArray<readonly [RegExp, ToolCategory]> = [
   [/^mcp__/, 'mcp'],
-  [/^(Read|Glob|LS|NotebookRead)$/, 'read'],
-  [/^(Grep|WebSearch|WebFetch|ToolSearch)$/, 'search'],
+  [/^(Read|NotebookRead)$/, 'read'],
+  // Glob and LS look for files rather than read them: a run of them is «Искал», not «Прочитал N файлов».
+  [/^(Grep|Glob|LS|WebSearch|WebFetch|ToolSearch)$/, 'search'],
   [/^(Edit|Write|MultiEdit|NotebookEdit)$/, 'edit'],
-  [/^(Bash|PowerShell|Monitor|TaskStop|KillShell|BashOutput)$/, 'command'],
+  [/^(Bash|PowerShell|Monitor|TaskStop|KillShell|BashOutput|TaskOutput)$/, 'command'],
   [/^(Agent|Task)$/, 'agent'],
   [/^(TodoWrite|AskUserQuestion|ExitPlanMode|EnterPlanMode)$/, 'plan']
 ]

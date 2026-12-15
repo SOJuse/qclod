@@ -20,6 +20,7 @@ export const CHANNELS = Object.freeze({
   tabsRestart: 'tabs:restart',
   tabsRetry: 'tabs:retry',
   tabsReload: 'tabs:reload',
+  tabsMove: 'tabs:move',
 
   agentSend: 'agent:send',
   agentInterrupt: 'agent:interrupt',
@@ -62,6 +63,8 @@ export const CHANNELS = Object.freeze({
   windowZoom: 'window:zoom',
   windowReload: 'window:reload',
   openExternal: 'window:openExternal',
+  // 1.1.0: a web link with the person's own choice of place (Qclod's «Просмотр» or the browser)
+  openLink: 'window:openLink',
 
   setupCheck: 'setup:check',
   setupInstall: 'setup:install',
@@ -93,6 +96,8 @@ export const CHANNELS = Object.freeze({
   projectHistory: 'projects:history',
   projectOpenSession: 'projects:openSession',
   projectForget: 'projects:forget',
+  projectMove: 'projects:move',
+  projectRenameSession: 'projects:renameSession',
   rendererRetry: 'window:rendererRetry',
   logsOpen: 'logs:open',
   // main -> renderer (event)
@@ -223,6 +228,7 @@ export const INVOKE_CHANNELS: readonly ChannelName[] = Object.freeze([
   CHANNELS.tabsRestart,
   CHANNELS.tabsRetry,
   CHANNELS.tabsReload,
+  CHANNELS.tabsMove,
   CHANNELS.agentSend,
   CHANNELS.agentInterrupt,
   CHANNELS.agentQueueCancel,
@@ -259,6 +265,7 @@ export const INVOKE_CHANNELS: readonly ChannelName[] = Object.freeze([
   CHANNELS.windowZoom,
   CHANNELS.windowReload,
   CHANNELS.openExternal,
+  CHANNELS.openLink,
   CHANNELS.setupCheck,
   CHANNELS.setupInstall,
   CHANNELS.setupCancel,
@@ -271,6 +278,8 @@ export const INVOKE_CHANNELS: readonly ChannelName[] = Object.freeze([
   CHANNELS.projectHistory,
   CHANNELS.projectOpenSession,
   CHANNELS.projectForget,
+  CHANNELS.projectMove,
+  CHANNELS.projectRenameSession,
   CHANNELS.rendererRetry,
   CHANNELS.logsOpen,
   // stage 3: autonomy

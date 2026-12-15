@@ -193,6 +193,19 @@ function StaleQuestion({
   )
 }
 
+/**
+ * An item of a kind this window does not know — a ribbon from a newer Qclod,
+ * a server's relay ahead of the app: a line that says so, never an empty row.
+ */
+export function UnknownRow({ kind }: { kind: unknown }): JSX.Element {
+  const name = typeof kind === 'string' && kind !== '' ? kind : 'без названия'
+  return (
+    <div className="row-notice is-info" data-testid="row-unknown">
+      Неизвестное событие: {name}
+    </div>
+  )
+}
+
 /** Pictures the answer names by path: a gallery under the text, for the files that exist. */
 function AgentTextPictures({ text, tabId }: { text: string; tabId: string }): JSX.Element | null {
   const paths = useMemo(() => imagePathsInText(text), [text])
@@ -220,15 +233,21 @@ export function RibbonRow({
   /** A folded run is measured under its own id, which the ribbon keeps while the run grows. */
   const rowId = group ? group.id : item.id
 
+  // One observer for the life of the row, not one per render: it reports
+  // every change of the row's box by itself, a streaming row's growth included.
   useEffect(() => {
     const el = host.current
     if (!el) return
-    const report = (): void => onMeasure(rowId, el.getBoundingClientRect().height)
+    const report = (): void => {
+      // The observer's last word about a row scrolled out of the window is «0 high»,
+      // and it can come before this effect is cleaned up: it is not the row's height.
+      if (el.isConnected) onMeasure(rowId, el.getBoundingClientRect().height)
+    }
     report()
     const observer = new ResizeObserver(report)
     observer.observe(el)
     return () => observer.disconnect()
-  })
+  }, [rowId, onMeasure])
 
   return (
     <div className="ribbon-row" ref={host} data-row={rowId} data-testid={`ribbon-${group ? 'toolGroup' : item.kind}`}>
@@ -349,8 +368,9 @@ export function RibbonRow({
           <div>
             <div className="row-compaction">
               <span>
-                контекст сжат{item.trigger === 'manual' ? ' вручную' : ''} · освободилось{' '}
-                {item.freedTokens.toLocaleString('ru-RU')} токенов
+                контекст сжат{item.trigger === 'manual' ? ' вручную' : ''}
+                {/* A boundary that names no sizes freed an unknown amount, not zero. */}
+                {item.freedTokens > 0 && ` · освободилось ${item.freedTokens.toLocaleString('ru-RU')} токенов`}
               </span>
             </div>
             {item.summary ? (
@@ -375,13 +395,13 @@ export function RibbonRow({
             data-testid="turn-end"
             title={new Date(item.at).toLocaleString('ru-RU')}
           >
-            {item.failed ? 'Остановлен' : 'Готово'} в {clockTime(item.at)}
+            {item.failed ? (item.reason ? `Остановлен: ${item.reason} ·` : 'Остановлен') : 'Готово'} в {clockTime(item.at)}
             {item.durationMs ? ` · ${seconds(item.durationMs)}` : ''}
           </div>
         )
 
       default:
-        return <div />
+        return <UnknownRow kind={(item as { kind?: unknown }).kind} />
     }
   }
 }

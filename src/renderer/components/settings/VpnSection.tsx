@@ -1,12 +1,134 @@
 // 1.0.1: vpn — «VPN» in the settings: the link (kept sealed in main), auto-connect, the sites, the state.
 // 1.0.3: the mode, «Проверить», a link from the clipboard, the sites one per row, the journal.
 import { X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { parseSites, type VpnCheck, type VpnView } from '../../../shared/vpn'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { MAX_USER_PORT, MIN_USER_PORT, parsePortText, parseSites, type VpnCheck, type VpnView } from '../../../shared/vpn'
 import { ipcReason, retryText, useSecondsUntil, useVpn, vpnActions, VPN_STATUS_TEXT } from '../../vpn/useVpn'
 import { sitesLine, VpnModeSwitch } from '../../vpn/VpnModeSwitch'
+import { CopyButton } from '../CopyButton'
 import { Field, Group, Toggle } from './parts'
 import './VpnSection.css'
+
+/**
+ * 1.1.0: «Порт» — the local listener other programs use (HTTP and SOCKS5 on one
+ * port). «Авто» keeps the remembered port or takes the next free one; «Свой» is
+ * exactly the port typed — taken by another program, the VPN says so and stops.
+ */
+function PortGroup({ vpn }: { vpn: VpnView }): JSX.Element {
+  const [custom, setCustom] = useState(vpn.fixedPort !== null)
+  const [text, setText] = useState(vpn.fixedPort === null ? '' : String(vpn.fixedPort))
+  const [error, setError] = useState<string | null>(null)
+  const field = useRef<HTMLInputElement | null>(null)
+
+  // The setting as main has it (another window, a refused value).
+  useEffect(() => {
+    setCustom(vpn.fixedPort !== null)
+    if (vpn.fixedPort !== null) setText(String(vpn.fixedPort))
+  }, [vpn.fixedPort])
+
+  const send = (fixedPort: number | null): void => {
+    setError(null)
+    vpnActions.setOptions({ fixedPort }).catch((e) => setError(ipcReason(e)))
+  }
+  const apply = (): void => {
+    // «Применить» goes disabled once the port is taken: a disabled button that
+    // holds the focus swallows the keys, Esc for the sheet included.
+    field.current?.focus()
+    const port = parsePortText(text)
+    if (port === null) {
+      setError(`Порт — целое число от ${MIN_USER_PORT} до ${MAX_USER_PORT}`)
+      return
+    }
+    if (port !== vpn.fixedPort) send(port)
+    else setError(null)
+  }
+  const address = `127.0.0.1:${vpn.socksPort}`
+  const shownError = error ?? vpn.portError
+
+  return (
+    <Group title="Порт">
+      <div className="vpn-mode vpn-port-switch" role="group" aria-label="Порт VPN">
+        <button
+          type="button"
+          className={`vpn-mode-item${custom ? '' : ' is-on'}`}
+          data-testid="vpn-port-auto"
+          title="Запомненный порт, а если он занят — следующий свободный"
+          aria-pressed={!custom}
+          onClick={() => {
+            setCustom(false)
+            setError(null)
+            if (vpn.fixedPort !== null) send(null)
+          }}
+        >
+          Авто
+        </button>
+        <button
+          type="button"
+          className={`vpn-mode-item${custom ? ' is-on' : ''}`}
+          data-testid="vpn-port-custom"
+          title="Ровно тот порт, что указан"
+          aria-pressed={custom}
+          onClick={() => {
+            setCustom(true)
+            if (text === '') setText(String(vpn.socksPort))
+          }}
+        >
+          Свой
+        </button>
+      </div>
+      {custom && (
+        <div className="vpn-port-row">
+          <input
+            ref={field}
+            type="text"
+            inputMode="numeric"
+            className="field"
+            data-testid="vpn-port-input"
+            aria-label="Порт"
+            aria-invalid={shownError !== null}
+            placeholder={`${MIN_USER_PORT}–${MAX_USER_PORT}`}
+            maxLength={5}
+            spellCheck={false}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value)
+              setError(null)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') apply()
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            data-testid="vpn-port-apply"
+            title="Применить порт"
+            disabled={text.trim() === '' || text.trim() === String(vpn.fixedPort ?? '')}
+            onClick={apply}
+          >
+            Применить
+          </button>
+        </div>
+      )}
+      {shownError && (
+        <p className="settings-warning" data-testid="vpn-port-error">
+          {shownError}
+        </p>
+      )}
+      <p className="vpn-port-address">
+        <code data-testid="vpn-port-address">{address}</code>
+        <span>HTTP и SOCKS5 — для браузера и других программ</span>
+        <CopyButton text={address} label="Скопировать адрес" testId="vpn-port-copy" />
+      </p>
+      <p className="settings-hint">
+        {custom
+          ? 'Порт занят другой программой — VPN не подключится и скажет об этом, другой порт сам не возьмёт. '
+          : 'Запомненный порт, а если он занят — следующий свободный. '}
+        Смена порта при включённом VPN переподключает его.
+      </p>
+    </Group>
+  )
+}
 
 function checkText(c: VpnCheck): string {
   if (c.error && c.anthropicMs === null) return c.error
@@ -251,6 +373,7 @@ export function VpnSection(): JSX.Element {
           </p>
         )}
       </Group>
+      <PortGroup vpn={vpn} />
       <Group title="Telegram">
         <p data-testid="vpn-telegram-addr">SOCKS5 127.0.0.1:{vpn.socksPort}</p>
         <div className="vpn-actions">

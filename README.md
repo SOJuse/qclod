@@ -9,7 +9,7 @@
 Tabs and splits, live subagent graphs, context & limit meters, SSH servers, a built-in account-protection tunnel —
 everything the `claude` CLI does, with the controls an engineer actually wants on screen.
 
-[![Release](https://img.shields.io/github/v/release/SOJuse/qclod?style=flat-square&color=5a8bff&label=release)](https://github.com/SOJuse/qclod/releases/latest)
+[![Release](https://img.shields.io/github/v/release/SOJuse/qclod?style=flat-square&color=9d8cff&label=release)](https://github.com/SOJuse/qclod/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/SOJuse/qclod/total?style=flat-square&color=4cc38a)](https://github.com/SOJuse/qclod/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/SOJuse/qclod/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/SOJuse/qclod/actions/workflows/ci.yml)
 ![Windows](https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows&logoColor=white)
@@ -36,13 +36,15 @@ everything the `claude` CLI does, with the controls an engineer actually wants o
 
 | | |
 |---|---|
-| 🗂 **Projects, tabs, splits** | Projects and their chats in the sidebar; up to four chats side by side. `⌘K` / `Ctrl+K` searches chats, projects, past conversations (full text), files, templates and actions. |
+| 🗂 **Projects, tabs, splits** | Projects and their chats in the sidebar — rename (`F2`), drag to reorder; up to four chats side by side. `⌘K` / `Ctrl+K` searches chats, projects, past conversations (full text), files, templates and actions. |
 | 🧠 **Context & limits, live** | Context window breakdown (messages / system prompt / compaction reserve / free), 5-hour and weekly plan limits with reset times, MCP server status — always one glance away. |
 | 🤖 **Subagents you can see** | Background agents as a board, a graph or a timeline, each with its own feed. Message an agent, stop one, or stop them all. |
 | 🛡 **Permission modes** | `ask` · `accept edits` · `plan` · `auto-yes` · `classifier` · `allow-listed only` · `no checks`. Deny with a reason, edit a plan before approving, allow for the session only. |
 | 🔁 **Works while you don't** | Auto-answers after a timeout, resumes after a crash or a hit limit, keeps the machine awake while the agent works, moves a chat to the next account at a limit. |
 | 🌐 **SSH servers** | Run the agent on a Linux box through a small relay daemon: it keeps working with your laptop closed, and the chat resumes where it was. Remote files, `@`-mentions, uploads and a terminal. |
 | 🔒 **Account protection** | A per-app tunnel (sing-box / Hysteria2) for every local `claude` process with a kill-switch, exit-region check and matching time zone. [More ↓](#-account-protection) |
+| 🚀 **Starter prompts** | Your own opening prompts as buttons on an empty chat: one click fills in project, path, branch and date and sends it. |
+| 🔗 **In-app viewer** | Claude links and artifacts open in Qclod's own window, through the tunnel; pick the local VPN port yourself. |
 | 🧩 **Git panel, templates, voice** | Diff and commit selected files; reusable prompt templates (and “harvest my templates” from your history); local push-to-talk dictation on Windows. |
 | 📱 **Remote Control** | Continue the same session from your phone or claude.ai. |
 
@@ -149,16 +151,19 @@ Requirements: **Node 22+**, npm. Works from a Mac or a Windows machine.
 ```bash
 npm ci
 npm run dev            # the app with hot reload
+npm run dev:mac        # the same, showing the Mac look on Windows (dev:win: the reverse)
 npm run typecheck
 npx vitest run         # unit tests
 npm run test:e2e       # builds the e2e bundle, drives the real window against a fake SDK
+npm run test:visual    # compares the main screens with the pixel baselines of this system
+npm run mac:shots      # downloads what the Mac runner drew for the current branch
 ```
 
 Every e2e run talks to a **fake Claude Agent SDK** (`tests/fixtures/fake-sdk`) — no account, no tokens, deterministic.
 
-**Writing on a Mac, shipping to Windows too:**
+**One codebase, two systems.** The full guide — the daily loop, how the Mac is checked without a Mac, pixel baselines, the rule for platform code, the release checklist — is in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (in Russian).
 
-- Every pull request and push to `main` runs `typecheck` + unit tests and the e2e suite on **macOS and Windows** (`.github/workflows/ci.yml`).
+- Every pull request and push to `main` runs `typecheck` + unit tests, the e2e suite and the pixel baselines on **macOS and Windows** (`.github/workflows/ci.yml`); all of it gates the merge.
 - Push a branch named `ci/<anything>` to get full installers (`.exe` + `.dmg`) as workflow artifacts without publishing a release.
 - To click through the Windows build by hand on Apple Silicon, use Windows 11 ARM in Parallels/UTM — it runs the x64 installer through emulation.
 - Shortcuts in e2e use `ControlOrMeta+…`, so the same spec runs on both platforms.

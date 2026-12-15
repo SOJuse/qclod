@@ -287,7 +287,7 @@ test('свёрнутый поиск: сначала что ищут, потом 
 
 test('аргументы прочих инструментов подписаны по-русски, неизвестные — как есть моноширинно', async () => {
   const { app, profile } = await launch({
-    steps: [{ kind: 'tool', name: 'ToolSearch', input: { query: 'notebook', max_results: 5 }, result: 'нашлось' }]
+    steps: [{ kind: 'tool', name: 'ToolSearch', input: { query: 'notebook', max_results: 5, strange_flag: true }, result: 'нашлось' }]
   })
   try {
     const win = await app.firstWindow()
@@ -296,9 +296,13 @@ test('аргументы прочих инструментов подписан�
     await c.locator('[data-testid="tool-head"]').click()
     const args = c.locator('[data-testid="tool-args"]')
     await expect(args.locator('th').first()).toHaveText('Запрос')
-    const unknown = args.locator('th', { hasText: 'max_results' })
+    // 1.1.0 gave max_results a word of its own; a field with none is shown as it is.
+    await expect(args.locator('th').nth(1)).toHaveText('Не больше')
+    await expect(args.locator('th').nth(1)).not.toHaveClass(/tool-mono/)
+    const unknown = args.locator('th', { hasText: 'strange_flag' })
     await expect(unknown).toHaveClass(/tool-mono/)
     await expect(args).not.toContainText('query')
+    await expect(args).not.toContainText('max_results')
   } finally {
     await close(app, profile)
   }

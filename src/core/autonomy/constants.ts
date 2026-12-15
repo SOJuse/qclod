@@ -12,6 +12,11 @@ export const CRASH_WINDOW_MS = 10 * 60_000
 export const CRASH_MAX = 3
 /** «Продолжай» after a limit, in a row without the person; the next limit is the end of it. */
 export const LIMIT_CONTINUES_MAX = 3
+/**
+ * Учётки: after «продолжай» went to the account the chat was moved to, this
+ * long with no frame at all from its process means the account did not take the work.
+ */
+export const SWITCH_PROBE_SILENCE_MS = 90_000
 /** Spread after a limit reset, so that every tab does not go at the same second. */
 export const LIMIT_JITTER_MS = 120_000
 /** When the reset time is unknown (decision 7). */

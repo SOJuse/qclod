@@ -25,7 +25,7 @@ const GLYPH_RGB: Record<TrayTone, readonly [number, number, number]> = {
   light: [0xff, 0xff, 0xff]
 }
 const DOT_RGB: Record<Exclude<TrayStatus, 'idle'>, readonly [number, number, number]> = {
-  working: [0x6e, 0x8b, 0xff],
+  working: [0x9d, 0x8c, 0xff],
   waiting: [0xf5, 0xb5, 0x44],
   error: [0xf2, 0x55, 0x5a]
 }

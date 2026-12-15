@@ -28,6 +28,8 @@ import { classifyStartFailure, LOGIN_NEEDED_TEXT } from '../agent/startFailure'
 import { attentionFrom } from '../notifications'
 import type { AgentSessionManager } from '../agent/AgentSessionManager'
 import { ACCOUNT_TEXTS, accountOf, MAIN_ACCOUNT_ID } from '../../shared/accounts'
+import { cleanTitle, titleFromMessage } from '../../shared/chatTitle'
+import { projectKey } from '../../shared/projects'
 
 export interface TabHistory {
   list: (cwd: string) => Promise<SessionSummary[]>
@@ -65,6 +67,13 @@ export interface AutonomyHooks {
   sessionUp(id: TabId, session: AgentSession, carried: number, clean?: boolean): void
   /** The person wrote while the tab's session was being swapped: no session heard it. */
   personActed?(id: TabId): void
+  /**
+   * Учётки: the tab's process died before it introduced itself (`error` — its
+   * raw last words). True — the chat had just been moved to another account at
+   * a limit and the host takes it from here (the next account, or back): no
+   * «Войти», no clean session.
+   */
+  switchDied?(id: TabId, error: string): boolean
 }
 
 export interface TabControllerDeps {
@@ -82,6 +91,12 @@ export interface TabControllerDeps {
   history: TabHistory
   /** Stage 6: a server project's past conversations, from its relay (сверка F21). */
   serverHistory?: (cwd: string, hostId: string) => Promise<SessionSummary[]>
+  /**
+   * «Переименовать»: the title written into a local conversation's own record,
+   * so the history shows it once the chat is closed. `configDir` (учётки) — the
+   * profile the conversation lives under. Rejects when it could not be written.
+   */
+  renameSession?: (sessionId: string, title: string, cwd: string, configDir?: string) => Promise<void>
   onChanged: (tabs: TabState[]) => void
   onRibbon: (event: RibbonEvent) => void
   onPanel: (event: PanelEvent) => void
@@ -147,11 +162,21 @@ export class TabController {
    * the tab) would open the conversation being left, a second time.
    */
   private readonly replacing = new Set<TabId>()
+  /** Dead sessions left to the autonomy host (`switchDied`): never announced as up. */
+  private readonly leftToHost = new WeakSet<AgentSession>()
   /**
    * What the user sent while the tab's session was being swapped. The swapper
    * hands it to the new session after the old one's queue (`handOver`).
    */
   private readonly held = new Map<TabId, UserInput[]>()
+  /** The automatic title each renamed chat had: an emptied name goes back to it. */
+  private readonly autoTitles = new Map<TabId, string>()
+  /**
+   * Chats whose title is not in their conversation's record yet: no session id
+   * so far, or the record was not there to write to. Tried again when the
+   * session introduces itself and when a turn ends.
+   */
+  private readonly titleOwed = new Set<TabId>()
 
   constructor(private readonly deps: TabControllerDeps) {}
 
@@ -217,6 +242,7 @@ export class TabController {
         id: tab.id,
         cwd: tab.cwd,
         title: tab.title,
+        ...(tab.titleCustom ? { titleCustom: true as const } : {}),
         overrides: tab.overrides,
         ...(tab.lastSessionId ? { lastSessionId: tab.lastSessionId } : {}),
         ...(tab.autonomy ? { autonomy: tab.autonomy } : {}),
@@ -271,7 +297,7 @@ export class TabController {
     const tab: TabState = {
       id: randomUUID(),
       cwd,
-      title: title ?? basename(cwd) ?? cwd,
+      title: title ?? this.folderTitle(cwd),
       overrides,
       ...(lastSessionId ? { lastSessionId } : {}),
       ...(server ? { server: { hostId: server.hostId } } : {}),
@@ -361,6 +387,8 @@ export class TabController {
     const [closed] = this.tabs.splice(index, 1)
     this.previews.delete(id)
     this.ribbonRevs.delete(id)
+    this.autoTitles.delete(id)
+    this.titleOwed.delete(id)
     this.deps.autonomy?.tabClosed(id)
     await this.deps.manager.close(id)
 
@@ -388,6 +416,9 @@ export class TabController {
       // Forgotten on disk now, not when the new session first answers: a
       // launch in between would pick the old conversation back up.
       delete tab.lastSessionId
+      // A new conversation names itself again, unless the person named the chat.
+      if (!tab.titleCustom) tab.title = this.folderTitle(tab.cwd)
+      this.autoTitles.delete(id)
       // A server chat's old session was closed there; the next one is new.
       if (tab.server) delete tab.server.relaySessionId
       this.persist()
@@ -627,7 +658,7 @@ export class TabController {
       this.handOver(id, fresh, started ? unsent : [], queued)
       // A resume that died while starting was replaced by a clean session in
       // there (recoverFromDeadSession), which announced that one itself.
-      if (started && fresh && fresh === created) {
+      if (started && fresh && fresh === created && !this.leftToHost.has(fresh)) {
         if (clean?.() === true) this.deps.autonomy?.sessionUp(id, fresh, carried, true)
         else this.deps.autonomy?.sessionUp(id, fresh, carried)
       }
@@ -671,9 +702,106 @@ export class TabController {
       held.push(input)
       this.held.set(id, held)
       this.deps.autonomy?.personActed?.(id)
+      this.titleFromFirstMessage(id, input.text)
       return true
     }
-    return this.deps.manager.get(id)?.send(input) ?? false
+    const taken = this.deps.manager.get(id)?.send(input) ?? false
+    if (taken) this.titleFromFirstMessage(id, input.text)
+    return taken
+  }
+
+  /** What a chat is called until it is named or spoken to: its folder. */
+  private folderTitle(cwd: string): string {
+    return basename(cwd) || cwd
+  }
+
+  /**
+   * A chat still called by its folder takes its title from what the person
+   * wrote. Only their own messages come through `send`: a slash command names
+   * nothing, and neither does Qclod's «продолжай». The person's own title stays.
+   */
+  private titleFromFirstMessage(id: TabId, text: string): void {
+    const tab = this.tabs.find((t) => t.id === id)
+    if (!tab || tab.titleCustom || tab.title !== this.folderTitle(tab.cwd)) return
+    const title = titleFromMessage(text)
+    if (!title || title === tab.title) return
+    tab.title = title
+    this.persist()
+    this.emit()
+  }
+
+  /**
+   * «Переименовать»: the person's own title, kept in tabs.json and written into
+   * a local conversation's record. An empty one gives the automatic title back.
+   * A server chat keeps its title here only: its relay has no way to rename.
+   */
+  rename(id: TabId, title: string): TabState | undefined {
+    const tab = this.tabs.find((t) => t.id === id)
+    if (!tab) return undefined
+    const clean = cleanTitle(title)
+    if (clean === '' && !tab.titleCustom) return { ...tab }
+    if (clean === tab.title && tab.titleCustom) return { ...tab }
+    if (clean !== '') {
+      if (!tab.titleCustom) this.autoTitles.set(id, tab.title)
+      tab.title = clean
+      tab.titleCustom = true
+    } else {
+      delete tab.titleCustom
+      tab.title = this.autoTitles.get(id) ?? this.folderTitle(tab.cwd)
+      this.autoTitles.delete(id)
+    }
+    this.persist()
+    this.emit()
+    // The record cannot lose a title, so an emptied one is replaced by the automatic one there.
+    this.writeTitle(tab)
+    return { ...tab }
+  }
+
+  /** The chat's title into its conversation's record; owed until there is one to write to. */
+  private writeTitle(tab: TabState): void {
+    const rename = this.deps.renameSession
+    if (tab.server || !rename) return
+    const sessionId = tab.lastSessionId
+    this.titleOwed.add(tab.id)
+    if (!sessionId) return
+    const title = tab.title
+    this.track(
+      rename(sessionId, title, tab.cwd, this.configDirOf(tab)).then(
+        () => {
+          // Renamed again or moved to another conversation meanwhile: that write settles it.
+          if (tab.title === title && tab.lastSessionId === sessionId) this.titleOwed.delete(tab.id)
+        },
+        // No record yet (a session that has not written a line): tried again when a turn ends.
+        () => undefined
+      )
+    )
+  }
+
+  /**
+   * The chat takes the place before `beforeId` among the chats of its project,
+   * or the last place there (null). The order of `tabs` is the sidebar's and
+   * Ctrl+Tab's. False — nothing moved: a chat of another project, or its own place.
+   */
+  move(id: TabId, beforeId: TabId | null): boolean {
+    const tab = this.tabs.find((t) => t.id === id)
+    if (!tab || id === beforeId) return false
+    const keyOf = (t: TabState): string => projectKey(t.cwd, t.server?.hostId)
+    const rest = this.tabs.filter((t) => t !== tab)
+    let at: number
+    if (beforeId === null) {
+      at = rest.reduce((last, t, i) => (keyOf(t) === keyOf(tab) ? i + 1 : last), -1)
+      // Alone in its project: there is no other place.
+      if (at === -1) return false
+    } else {
+      at = rest.findIndex((t) => t.id === beforeId)
+      if (at === -1 || keyOf(rest[at]!) !== keyOf(tab)) return false
+    }
+    const next = [...rest.slice(0, at), tab, ...rest.slice(at)]
+    if (next.every((t, i) => t === this.tabs[i])) return false
+    this.tabs = next
+    this.persist()
+    this.emit()
+    return true
   }
 
   /** Records a launch option the user changed while the tab was running. */
@@ -686,7 +814,11 @@ export class TabController {
   }
 
   update(id: TabId, patch: Partial<TabState>): TabState | undefined {
-    const tab = this.patch(id, patch)
+    // A title from the window is the person's own: it goes the way «Переименовать» does.
+    const { title, ...rest } = patch
+    if (title !== undefined && !this.rename(id, title)) return undefined
+    if (title !== undefined && Object.keys(rest).length === 0) return this.list().find((t) => t.id === id)
+    const tab = this.patch(id, rest)
     if (tab) this.persist()
     return tab
   }
@@ -758,7 +890,9 @@ export class TabController {
 
     this.rememberSession(id, session)
     // Not a session that recovery has already replaced: that one is dead.
-    if (announce && this.deps.manager.get(id) === session) this.deps.autonomy?.sessionUp(id, session, 0)
+    if (announce && this.deps.manager.get(id) === session && !this.leftToHost.has(session)) {
+      this.deps.autonomy?.sessionUp(id, session, 0)
+    }
     return session
   }
 
@@ -857,6 +991,13 @@ export class TabController {
    */
   private async recoverFromDeadSession(id: TabId, dead: AgentSession): Promise<void> {
     if (this.deps.manager.get(id) !== dead) return
+    // Учётки: the chat was just moved here at a limit — the account's failure,
+    // not the conversation's. The host moves the chat on (or back), and the
+    // swap closes this session; «продолжай» goes out again from the next one.
+    if (this.deps.autonomy?.switchDied?.(id, dead.error ?? '') === true) {
+      this.leftToHost.add(dead)
+      return
+    }
     const reason = dead.error ?? 'неизвестная причина'
     const tab = this.tabs.find((t) => t.id === id)
     if (!tab) return
@@ -977,6 +1118,8 @@ export class TabController {
       if (status === 'waiting' || status === 'idle') {
         if (this.activeId !== id) patch.badge = true
       }
+      // A turn ended: the record is there now for a title that could not be written before.
+      if (status === 'idle' && tab && this.titleOwed.has(id)) this.writeTitle(tab)
       const was = this.lastStatus.get(id)
       this.lastStatus.set(id, status)
 
@@ -1027,6 +1170,8 @@ export class TabController {
     if (sessionId && tab.lastSessionId !== sessionId) {
       tab.lastSessionId = sessionId
       changed = true
+      // A chat named before its conversation had an id, or carried into a new one.
+      if (tab.titleCustom) this.writeTitle(tab)
     }
     if (!changed) return
     this.persist()
@@ -1072,6 +1217,7 @@ export class TabController {
         id: tab.id,
         cwd: tab.cwd,
         title: tab.title,
+        ...(tab.titleCustom ? { titleCustom: true as const } : {}),
         overrides: tab.overrides,
         ...(tab.lastSessionId ? { lastSessionId: tab.lastSessionId } : {}),
         ...(tab.autonomy ? { autonomy: tab.autonomy } : {}),

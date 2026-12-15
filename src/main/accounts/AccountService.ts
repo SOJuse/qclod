@@ -40,11 +40,16 @@ export interface AccountServiceDeps {
   baseEnv?: () => NodeJS.ProcessEnv
 }
 
+/** An account that did not answer after a switch is passed over this long: the cause may have been passing. */
+export const BROKEN_FOR_MS = 60 * 60_000
+
 export class AccountService {
   private file: AccountsFile
   private readonly status = new Map<string, AccountStatus>()
   private readonly limits = new Map<string, NonNullable<AccountView['limits']>>()
   private readonly logins = new Map<string, LoginRun>()
+  /** Accounts a chat moved to at a limit and got no work out of; kept in memory only. */
+  private readonly broken = new Map<string, { reason: string; at: number }>()
 
   constructor(private readonly deps: AccountServiceDeps) {
     this.file = loadAccounts(deps.userData)
@@ -63,6 +68,7 @@ export class AccountService {
         const s = this.status.get(a.id)
         const until = this.file.limitedUntil[a.id]
         const limits = this.limits.get(a.id)
+        const problem = this.problemOf(a.id, now)
         return {
           id: a.id,
           name: a.name,
@@ -71,7 +77,8 @@ export class AccountService {
           ...(s?.email ? { email: s.email } : {}),
           ...(s?.plan ? { plan: s.plan } : {}),
           ...(until !== undefined && until > now ? { limitedUntil: until } : {}),
-          ...(limits ? { limits } : {})
+          ...(limits ? { limits } : {}),
+          ...(problem ? { problem } : {})
         }
       }),
       defaultId: this.file.defaultId,
@@ -135,12 +142,34 @@ export class AccountService {
     if (JSON.stringify(this.limits.get(id)) !== was) this.changed()
   }
 
+  /**
+   * A chat moved here at a limit and the account did not take the work (not
+   * logged in after all, an error, silence): it is passed over at the next
+   * limits — until a login, a turn that went through, or BROKEN_FOR_MS.
+   */
+  markBroken(id: string, reason: string): void {
+    if (!this.has(id)) return
+    this.broken.set(id, { reason, at: this.now() })
+    this.changed()
+  }
+
+  /** The account answered after all. */
+  clearBroken(id: string): void {
+    if (this.broken.delete(id)) this.changed()
+  }
+
+  private problemOf(id: string, now: number): string | null {
+    const b = this.broken.get(id)
+    return b && now - b.at < BROKEN_FOR_MS ? b.reason : null
+  }
+
   /** Where to go from `currentId` at a limit; null — nowhere, wait it out. */
   nextFor(currentId: string): string | null {
     const now = this.now()
     const list: Candidate[] = this.view().accounts.map((a) => ({
       id: a.id,
       loggedIn: a.loggedIn,
+      ...(a.problem !== undefined ? { broken: true } : {}),
       ...(a.limitedUntil !== undefined ? { limitedUntil: a.limitedUntil } : {}),
       ...(a.limits ? { limits: a.limits } : {})
     }))
@@ -184,6 +213,7 @@ export class AccountService {
     if (this.file.defaultId === id) this.file.defaultId = MAIN_ACCOUNT_ID
     this.status.delete(id)
     this.limits.delete(id)
+    this.broken.delete(id)
     this.save()
     // Only a profile's own folder ever goes — never the main one, whatever it is (hotfix 1.0.5).
     if (dir && dir !== this.deps.mainDir() && dirname(dir) === join(this.deps.userData, 'accounts')) {
@@ -235,6 +265,8 @@ export class AccountService {
       if (p.state === 'done') {
         this.logins.delete(id)
         void this.refresh(id).then(() => {
+          // Logged in anew: whatever was wrong with it at the last switch is no longer known.
+          if (this.status.get(id)?.loggedIn === true) this.clearBroken(id)
           if (id === MAIN_ACCOUNT_ID) this.deps.onMainLoggedIn?.()
         })
       } else if (p.state === 'failed') this.logins.delete(id)

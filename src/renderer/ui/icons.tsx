@@ -81,13 +81,11 @@ export function LevelIcon({
 
 export function CategoryIcon({
   category,
-  error,
   size = 14
 }: {
   category: ToolCategory
-  error?: boolean
   size?: number
 }): JSX.Element {
-  const Icon = error ? ERROR_ICON : CATEGORY_ICON[category]
-  return <Icon size={size} color={error ? 'var(--status-critical)' : `var(--cat-${category})`} aria-hidden="true" />
+  const Icon = CATEGORY_ICON[category]
+  return <Icon size={size} color={`var(--cat-${category})`} aria-hidden="true" />
 }

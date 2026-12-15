@@ -169,14 +169,18 @@ export function compactNow(tabId: string): void {
   sendCommand(tabId, '/compact')
 }
 
-/** The `/` list: Claude Code's commands, then the owner's templates (`tpl:<id>`). */
+/**
+ * The `/` list: Claude Code's commands, then the owner's templates (`tpl:<id>`);
+ * `starters` — those of an empty chat's project — come first among the templates.
+ */
 export function slashItems(
   commands: CommandInfo[],
   templates: PromptTemplate[],
   query: string,
-  recent: string[]
+  recent: string[],
+  starters: PromptTemplate[] = []
 ): InlineMenuItem[] {
-  return [...commandItems(commands, query, recent), ...templateItems(templates, query)]
+  return [...commandItems(commands, query, recent), ...templateItems(templates, query, starters)]
 }
 
 /** Enter or Tab on a `tpl:` row; `none` for any other row, which is then a command. */

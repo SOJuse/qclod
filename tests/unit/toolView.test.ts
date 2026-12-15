@@ -189,7 +189,7 @@ describe('toolView', () => {
   })
 
   test('прочее — generic с текстом результата', () => {
-    const item = tool('NotebookEdit', {}, undefined, { detail: 'сделано' })
+    const item = tool('Skill', {}, undefined, { detail: 'сделано' })
     const v = toolView(item)
     expect(v).toEqual({ type: 'generic', text: 'сделано' })
     expect(toolOutcome(item, v)).toBe('готово')

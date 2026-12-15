@@ -13,7 +13,8 @@ let changed = false
 const listeners = new Set<() => void>()
 
 function set(list: PromptTemplate[]): void {
-  current = list
+  // The list crossed a process boundary: anything but a list counts as none.
+  current = Array.isArray(list) ? list : []
   for (const cb of listeners) cb()
 }
 

@@ -1,3 +1,4 @@
+import { artifactOutcome, artifactView, type ArtifactView } from './artifactView'
 import { bytes, lines, plural, seconds } from './format'
 import type { RibbonItem } from './types'
 
@@ -31,7 +32,19 @@ export type ToolView =
       backgroundTaskId?: string
       note?: string
     }
-  | { type: 'edit'; path: string; hunks: DiffHunk[]; added: number; removed: number }
+  | {
+      type: 'edit'
+      path: string
+      hunks: DiffHunk[]
+      added: number
+      removed: number
+      /** False when the hunks are built from the call's input: their line numbers are not the file's. */
+      exact: boolean
+      /** The highlighter's language when the path does not say it (a notebook cell). */
+      language?: string
+      /** What was changed, in a few words: a notebook's cell and how. */
+      note?: string
+    }
   | {
       type: 'write'
       path: string
@@ -50,6 +63,8 @@ export type ToolView =
       numLines: number
       totalLines: number
       preview: string[]
+      /** A file that is not text: there are no lines to count or preview. */
+      media?: { kind: 'image' | 'pdf' | 'notebook' | 'parts'; size?: number; width?: number; height?: number; count?: number }
     }
   | {
       type: 'search'
@@ -58,14 +73,16 @@ export type ToolView =
       files: string[]
       content: string
       count: number
-      unit: 'files' | 'matches' | 'lines'
+      unit: 'files' | 'matches' | 'lines' | 'entries' | 'tools'
+      /** The tool itself cut the list short. */
+      truncated?: true
     }
   | {
       type: 'web'
       url?: string
       query?: string
       status?: string
-      results: Array<{ title: string; url: string }>
+      results: Array<{ title: string; url: string; snippet?: string }>
       text: string
     }
   | {
@@ -75,7 +92,10 @@ export type ToolView =
       args: Array<{ key: string; value: string }>
       result: string
     }
-  | { type: 'generic'; text: string }
+  /** 1.1.0: the `Artifact` tool — the published page (or the list of them) and its address (artifactView.ts). */
+  | ArtifactView
+  /** `label` names the text block (default «Результат»); `hideArgs` — the text is the input itself. */
+  | { type: 'generic'; text: string; label?: string; hideArgs?: true }
 
 /** How many lines of a file a card previews. */
 const PREVIEW_LINES = 12
@@ -179,11 +199,46 @@ function commandView(input: Obj, output: unknown, fallback: string, failed: bool
 }
 
 function editView(input: Obj, output: unknown): ToolView {
-  const hunks = patchOf(output) ?? [wholeEdit(str(input['old_string']), str(input['new_string']))]
+  const patch = patchOf(output)
+  // MultiEdit carries its changes as a list; without a patch each is a hunk of its own.
+  const edits = 'edits' in input ? (Array.isArray(input['edits']) ? input['edits'].filter(isObject) : []) : [input]
+  const hunks =
+    patch ??
+    edits.map((e) => wholeEdit(str(e['old_string']), str(e['new_string']))).filter((h) => h.lines.length > 0 || !('edits' in input))
   const path = (isObject(output) ? str(output['filePath']) : '') || str(input['file_path'])
   const counts = countsOf(output)
   const own = countChanges(hunks)
-  return { type: 'edit', path, hunks, added: counts.added ?? own.added, removed: counts.removed ?? own.removed }
+  return {
+    type: 'edit',
+    path,
+    hunks,
+    added: counts.added ?? own.added,
+    removed: counts.removed ?? own.removed,
+    exact: patch !== null
+  }
+}
+
+const NOTEBOOK_MODE: Record<string, string> = { replace: 'замена', insert: 'вставка', delete: 'удаление' }
+
+/** A notebook cell's change: its old source out, its new source in (NotebookEditOutput). */
+function notebookView(input: Obj, output: unknown): ToolView {
+  const out = isObject(output) ? output : {}
+  const mode = str(out['edit_mode']) || str(input['edit_mode']) || 'replace'
+  const oldText = mode === 'insert' ? '' : str(out['old_source'])
+  const newText = mode === 'delete' ? '' : str(out['new_source']) || str(input['new_source'])
+  const hunk = wholeEdit(oldText, newText)
+  const cell = str(out['cell_id']) || str(input['cell_id'])
+  const language = str(out['language']) || ((str(out['cell_type']) || str(input['cell_type'])) === 'markdown' ? 'markdown' : '')
+  const how = Object.hasOwn(NOTEBOOK_MODE, mode) ? NOTEBOOK_MODE[mode]! : mode
+  return {
+    type: 'edit',
+    path: str(out['notebook_path']) || str(input['notebook_path']),
+    hunks: hunk.lines.length > 0 ? [hunk] : [],
+    ...countChanges([hunk]),
+    exact: false,
+    ...(language ? { language } : {}),
+    note: mode === 'insert' ? (cell ? `новая ячейка после ${cell}` : 'новая ячейка') : cell ? `ячейка ${cell} · ${how}` : how
+  }
 }
 
 function writeView(input: Obj, output: unknown): ToolView {
@@ -216,18 +271,74 @@ function writeView(input: Obj, output: unknown): ToolView {
   }
 }
 
-function readView(input: Obj, output: unknown): ToolView {
-  const file = isObject(output) && isObject(output['file']) ? output['file'] : {}
+type Media = NonNullable<Extract<ToolView, { type: 'read' }>['media']>
+
+/** FileReadOutput's other kinds: a picture, a PDF (whole or in pages), a notebook. */
+function mediaOf(output: Obj, file: Obj): Media | undefined {
+  const size = num(file['originalSize'])
+  const sized = size !== undefined ? { size } : {}
+  switch (output['type']) {
+    case 'image': {
+      const d = isObject(file['dimensions']) ? file['dimensions'] : {}
+      const width = num(d['originalWidth']) ?? num(d['displayWidth'])
+      const height = num(d['originalHeight']) ?? num(d['displayHeight'])
+      return { kind: 'image', ...sized, ...(width !== undefined && height !== undefined ? { width, height } : {}) }
+    }
+    case 'pdf':
+      return { kind: 'pdf', ...sized }
+    case 'notebook':
+      return { kind: 'notebook', count: Array.isArray(file['cells']) ? file['cells'].length : 0 }
+    case 'parts':
+      return { kind: 'parts', ...sized, count: num(file['count']) ?? 0 }
+    default:
+      return undefined
+  }
+}
+
+function readView(input: Obj, output: Obj): ToolView {
+  const file = isObject(output['file']) ? output['file'] : {}
   const content = str(file['content'])
   const numLines = num(file['numLines']) ?? splitLines(content).length
+  const media = mediaOf(output, file)
   return {
     type: 'read',
     path: str(file['filePath']) || str(input['file_path']),
     startLine: num(file['startLine']) ?? 1,
     numLines,
     totalLines: num(file['totalLines']) ?? numLines,
-    preview: splitLines(content).slice(0, PREVIEW_LINES)
+    preview: splitLines(content).slice(0, PREVIEW_LINES),
+    ...(media ? { media } : {})
   }
+}
+
+/**
+ * LS answers with a tree as text («- dir/» with its entries indented under
+ * it); the paths are put back together so each is a line that can be opened.
+ * Null when the text is no such tree.
+ */
+function listView(input: Obj, text: string): ToolView | null {
+  const files: string[] = []
+  /** The folder open at each depth, by its indentation. */
+  const stack: Array<{ indent: number; path: string }> = []
+  let rootSeen = false
+  for (const line of text.split('\n')) {
+    const m = /^(\s*)- (.+)$/.exec(line.replace(/\r$/, ''))
+    if (!m) continue
+    const indent = m[1]!.length
+    const name = m[2]!
+    while (stack.length > 0 && stack[stack.length - 1]!.indent >= indent) stack.pop()
+    const path = (stack.length > 0 ? stack[stack.length - 1]!.path : '') + name
+    const isDir = /[\\/]$/.test(name)
+    if (isDir) stack.push({ indent, path })
+    // The root is where it looked, not something it found.
+    if (isDir && !rootSeen && files.length === 0 && stack.length === 1) {
+      rootSeen = true
+      continue
+    }
+    files.push(path)
+  }
+  if (files.length === 0) return null
+  return { type: 'search', pattern: '', where: str(input['path']), files, content: '', count: files.length, unit: 'entries' }
 }
 
 function searchView(name: string, input: Obj, output: Obj): ToolView {
@@ -239,7 +350,13 @@ function searchView(name: string, input: Obj, output: Obj): ToolView {
     files,
     content: str(output['content'])
   }
+  // Glob says so itself; Grep names the limit it cut at.
+  if (output['truncated'] === true || (num(output['appliedLimit']) ?? 0) > 0) Object.assign(base, { truncated: true })
   const numFiles = num(output['numFiles']) ?? files.length
+  if (name === 'ToolSearch') {
+    const matches = strings(output['matches'])
+    return { ...base, pattern: str(input['query']) || str(output['query']), content: matches.join('\n'), count: matches.length, unit: 'tools' }
+  }
   if (name === 'Grep') {
     const numMatches = num(output['numMatches'])
     if (numMatches !== undefined) return { ...base, count: numMatches, unit: 'matches' }
@@ -260,14 +377,16 @@ function webView(name: string, input: Obj, output: Obj): ToolView {
       text: str(output['result'])
     }
   }
-  const results: Array<{ title: string; url: string }> = []
+  const results: Array<{ title: string; url: string; snippet?: string }> = []
   const texts: string[] = []
   for (const entry of Array.isArray(output['results']) ? output['results'] : []) {
     if (typeof entry === 'string') {
       texts.push(entry)
     } else if (isObject(entry)) {
       for (const hit of Array.isArray(entry['content']) ? entry['content'] : []) {
-        if (isObject(hit)) results.push({ title: str(hit['title']), url: str(hit['url']) })
+        if (!isObject(hit)) continue
+        const snippet = str(hit['snippet'])
+        results.push({ title: str(hit['title']), url: str(hit['url']), ...(snippet ? { snippet } : {}) })
       }
     }
   }
@@ -305,15 +424,28 @@ export function toolView(card: ToolCardItem): ToolView {
 
   switch (item.name) {
     case 'Bash':
+    case 'PowerShell':
       if (isObject(output) || typeof input['command'] === 'string') {
         return commandView(input, output, resultText(item), failed)
+      }
+      break
+    // A watch on a command: it goes to the background at once (MonitorOutput).
+    case 'Monitor':
+      if (typeof input['command'] === 'string') {
+        const view = commandView(input, isObject(output) ? output : {}, '', failed)
+        const taskId = isObject(output) ? str(output['taskId']) : ''
+        return view.type === 'command' && taskId ? { ...view, backgroundTaskId: taskId } : view
       }
       break
     // A failed edit has no output: showing the input as a diff would show a
     // change that never happened.
     case 'Edit':
+    case 'MultiEdit':
       if (failed && !isObject(output)) break
       return editView(input, output)
+    case 'NotebookEdit':
+      if (failed) break
+      return notebookView(input, output)
     case 'Write':
       if (failed && !isObject(output)) break
       return writeView(input, output)
@@ -324,10 +456,30 @@ export function toolView(card: ToolCardItem): ToolView {
     case 'Glob':
       if (isObject(output)) return searchView(item.name, input, output)
       break
+    case 'ToolSearch':
+      if (isObject(output) && Array.isArray(output['matches'])) return searchView(item.name, input, output)
+      break
+    case 'LS': {
+      const list = failed ? null : listView(input, resultText(item))
+      if (list) return list
+      break
+    }
+    // The plan is the call: read as text, not as a cell of the argument table.
+    case 'ExitPlanMode': {
+      const plan = (isObject(output) ? str(output['plan']) : '') || str(input['plan'])
+      if (plan && !failed) return { type: 'generic', text: plan, label: 'План', hideArgs: true }
+      break
+    }
     case 'WebFetch':
     case 'WebSearch':
       if (isObject(output)) return webView(item.name, input, output)
       break
+    // A failed call published nothing: its words stay the plain view's.
+    case 'Artifact': {
+      const artifact = failed ? null : artifactView(input, output)
+      if (artifact) return artifact
+      break
+    }
     default:
       break
   }
@@ -359,6 +511,7 @@ export function toolOutcome(item: ToolCardItem, view: ToolView): string {
 
     case 'read': {
       if (failed) return 'ошибка'
+      if (view.media) return mediaOutcome(view.media)
       if (view.numLines === 0) return 'готово'
       if (view.numLines < view.totalLines) {
         const last = view.startLine + view.numLines - 1
@@ -369,10 +522,7 @@ export function toolOutcome(item: ToolCardItem, view: ToolView): string {
 
     case 'search': {
       if (failed) return 'ошибка'
-      const n = view.count
-      if (view.unit === 'files') return `${n} ${plural(n, 'файл', 'файла', 'файлов')}`
-      if (view.unit === 'matches') return `${n} ${plural(n, 'совпадение', 'совпадения', 'совпадений')}`
-      return lines(n)
+      return found(view.count, view.unit)
     }
 
     case 'web': {
@@ -385,8 +535,43 @@ export function toolOutcome(item: ToolCardItem, view: ToolView): string {
       return n > 0 ? `${n} ${plural(n, 'результат', 'результата', 'результатов')}` : 'готово'
     }
 
+    case 'artifact':
+      return failed ? 'ошибка' : artifactOutcome(view, item.output)
+
     default:
       return failed ? 'ошибка' : 'готово'
+  }
+}
+
+/** «12 файлов», «3 совпадения»: how much a search found, in its own unit. */
+export function found(n: number, unit: Extract<ToolView, { type: 'search' }>['unit']): string {
+  switch (unit) {
+    case 'files':
+      return `${n} ${plural(n, 'файл', 'файла', 'файлов')}`
+    case 'matches':
+      return `${n} ${plural(n, 'совпадение', 'совпадения', 'совпадений')}`
+    case 'entries':
+      return `${n} ${plural(n, 'элемент', 'элемента', 'элементов')}`
+    case 'tools':
+      return `${n} ${plural(n, 'инструмент', 'инструмента', 'инструментов')}`
+    default:
+      return lines(n)
+  }
+}
+
+/** «картинка · 20 КБ», «3 ячейки»: a read file that has no lines. */
+export function mediaOutcome(media: Media): string {
+  const size = media.size !== undefined ? ` · ${bytes(media.size)}` : ''
+  const n = media.count ?? 0
+  switch (media.kind) {
+    case 'image':
+      return `картинка${size}`
+    case 'pdf':
+      return `PDF${size}`
+    case 'notebook':
+      return `${n} ${plural(n, 'ячейка', 'ячейки', 'ячеек')}`
+    default:
+      return `${n} ${plural(n, 'страница', 'страницы', 'страниц')}`
   }
 }
 

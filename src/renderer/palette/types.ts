@@ -66,6 +66,8 @@ export interface PaletteContext {
   serverChat?: boolean
   /** этап 7: the owner's prompt templates. */
   templates?: PromptTemplate[]
+  /** 1.1.0: the active chat is empty — its project's starters, first among the templates. */
+  starters?: PromptTemplate[]
   /** Учётки: the accounts, for «Новый чат с учёткой …». */
   accounts?: AccountView[]
   /** этап 7: the active chat's input has text («Сохранить черновик как шаблон»). */

@@ -33,6 +33,7 @@
  * @typedef {{kind:'compact', preTokens:number, postTokens:number, trigger?:'auto'|'manual'}} CompactStep
  * @typedef {{kind:'crash', message:string, times?:number, beforeInit?:boolean}} CrashStep
  * @typedef {{kind:'limitHit', type?:'five_hour'|'seven_day', resetsInMs:number, times?:number}} LimitHitStep
+ * @typedef {{kind:'turnError', error?:string, text?:string}} TurnErrorStep
  * @typedef {{kind:'reportInput'}} ReportInputStep
  * @typedef {{kind:'remoteAnswer', name:string, input?:object, decision:'allow'|'deny', afterMs?:number}} RemoteAnswerStep
  * @typedef {{kind:'sendMessage', to:string, message:string}} SendMessageStep
@@ -1222,6 +1223,19 @@ export function createFakeSdk(script = {}) {
           break
         }
 
+        // A turn that ends in an error which is no limit (an expired login, an
+        // API error): an assistant message with `error`, then a result with is_error.
+        case 'turnError': {
+          const text = step.text ?? 'API Error: 401 authentication_error'
+          yield {
+            ...assistant([{ type: 'text', text }]),
+            error: step.error ?? 'authentication_failed'
+          }
+          // The result's text and is_error, as for a limit.
+          turn.limitText = text
+          break
+        }
+
         case 'crash':
           // A beforeInit crash was settled before the turn began.
           if (step.beforeInit || !crashes(step, crashing)) break
@@ -1239,6 +1253,13 @@ export function createFakeSdk(script = {}) {
           ])
           break
         }
+
+        // A message as it is, for a shape no other step makes (the gallery:
+        // a picture the person sent, the CLI's own synthetic answer, a type
+        // the ribbon does not know). The shape is the script's to get right.
+        case 'raw':
+          yield { uuid: randomUUID(), session_id: sessionId, ...step.message }
+          break
 
         default:
           throw new Error(`unknown step kind: ${step.kind}`)

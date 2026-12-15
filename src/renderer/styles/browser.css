@@ -1,0 +1,97 @@
+/* 1.1.0: «Просмотр» — the toolbar page (browser.html). Tokens only, so a restyle of the app restyles it. */
+
+.browser {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* 44px is TOOLBAR_HEIGHT (main/browser/bounds.ts): the page's view starts right under the bar. */
+.browser-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 44px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.browser-address {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0 var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.browser-address[aria-invalid='true'] {
+  border-color: var(--critical-border);
+}
+
+/* How the page goes out: a dot in the status colour, the words in text colour. */
+.browser-route {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.browser-route::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--text-faint);
+}
+
+.browser-route.is-tunnel::before {
+  background: var(--status-ok);
+}
+
+.browser-route.is-tunnel.is-waiting::before,
+.browser-route.is-direct::before {
+  background: var(--status-warn);
+}
+
+.browser-route.is-blocked::before {
+  background: var(--status-critical);
+}
+
+/* Shown instead of the page: strict mode with no tunnel, or a load that failed. */
+.browser-message {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  text-align: center;
+}
+
+.browser-message h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-tight);
+}
+
+.browser-message p {
+  max-width: var(--prose-max-w);
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+}
+
+.browser-message-url {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}

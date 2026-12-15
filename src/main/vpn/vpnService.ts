@@ -14,6 +14,7 @@ import {
   telegramProxyUrl,
   parseSites,
   exitVerdictOf,
+  portBusyText,
   type VpnCheck,
   type VpnExit,
   type VpnMode,
@@ -276,11 +277,17 @@ export function ipDirect(): Promise<string> {
 
 type ProbeState = 'none' | 'ok' | 'failing'
 
+/** 1.1.0: the port the person chose is taken — said as it is, no other port is tried. */
+class PortBusyError extends Error {}
+
 export class VpnService {
   private rec: VpnRecord
   private status: VpnStatus = 'off'
   private enabled = false
   private ports: LocalPorts | null = null
+  /** Claude's port of this run: kept when only the apps port changes, so running chats keep their proxy. */
+  private httpPort: number | null = null
+  private portError: string | null = null
   private portsReady: Promise<void> | null = null
   private child: ClientProcess | null = null
   private started = false
@@ -354,7 +361,9 @@ export class VpnService {
       latencyMs: this.latencyMs,
       lastError: this.lastError,
       canStore: this.deps.box.available(),
-      socksPort: this.ports?.socks ?? this.rec.socksPort ?? DEFAULT_SOCKS_PORT
+      socksPort: this.ports?.socks ?? this.rec.fixedPort ?? this.rec.socksPort ?? DEFAULT_SOCKS_PORT,
+      fixedPort: this.rec.fixedPort,
+      portError: this.portError
     }
   }
 
@@ -414,6 +423,7 @@ export class VpnService {
     mode?: VpnMode
     strict?: boolean
     alignLocale?: boolean
+    fixedPort?: number | null
   }): VpnView {
     if (typeof o.autoConnect === 'boolean') this.rec.autoConnect = o.autoConnect
     if (typeof o.strict === 'boolean' && o.strict !== this.rec.strict) {
@@ -425,7 +435,13 @@ export class VpnService {
     else if (o.sites) this.rec.sites = parseSites(o.sites)
     const modeChanged = o.mode !== undefined && o.mode !== this.rec.mode
     if (o.mode) this.rec.mode = o.mode
+    const portChanged = o.fixedPort !== undefined && o.fixedPort !== this.rec.fixedPort
+    if (portChanged) this.rec.fixedPort = o.fixedPort ?? null
     this.save()
+    if (portChanged) {
+      this.note(this.rec.fixedPort === null ? 'Порт: авто' : `Порт: ${this.rec.fixedPort}`)
+      void this.applyPort()
+    }
     if (modeChanged) this.note(o.mode === 'sites' ? 'Режим: Claude + сайты' : 'Режим: только Claude')
     // A click on the mode is also «try again» after the sites gave way to another program.
     if (o.mode) void this.syncSites(true)
@@ -555,7 +571,7 @@ export class VpnService {
     try {
       await this.ensurePorts()
     } catch (e) {
-      this.fail(`Нет свободного порта: ${(e as Error).message}`)
+      this.failPorts(e)
       return this.view()
     }
     this.startClient()
@@ -568,9 +584,16 @@ export class VpnService {
     if (!this.portsReady) {
       const pick = (async () => {
         const free = this.deps.freePort ?? freeLocalPort
-        const socks = await this.pickSocksPort()
-        this.ports = { socks, http: await free() }
-        if (this.rec.socksPort !== socks) {
+        const fixed = this.rec.fixedPort
+        const socks = await this.pickSocksPort(fixed)
+        let http = this.httpPort ?? (await free())
+        // The system may hand out the very port the person chose: Claude's listener takes another.
+        for (let i = 0; i < 5 && http === socks; i++) http = await free()
+        this.httpPort = http
+        this.ports = { socks, http }
+        this.portError = null
+        // «Авто» remembers its own port; a chosen one is the setting itself.
+        if (fixed === null && this.rec.socksPort !== socks) {
           this.rec.socksPort = socks
           this.save()
         }
@@ -584,12 +607,60 @@ export class VpnService {
     return this.portsReady
   }
 
-  /** The remembered (or default) port if free, else the next free one; 127.0.0.1 only. */
-  private async pickSocksPort(): Promise<number> {
+  /**
+   * «Авто»: the remembered (or default) port if free, else the next free one.
+   * A chosen port: that one or nothing. 127.0.0.1 only.
+   */
+  private async pickSocksPort(fixed: number | null): Promise<number> {
     const free = this.deps.portFree ?? localPortFree
+    if (fixed !== null) {
+      if (await free(fixed)) return fixed
+      throw new PortBusyError(portBusyText(fixed))
+    }
     const start = this.rec.socksPort ?? DEFAULT_SOCKS_PORT
     for (let p = start; p < start + 200 && p < 65536; p++) if (await free(p)) return p
     throw new Error('нет свободного порта для SOCKS5')
+  }
+
+  /** No port for the listeners: the chosen one is taken (the settings field says so too), or none is free. */
+  private failPorts(e: unknown): void {
+    const busy = e instanceof PortBusyError
+    this.portError = busy ? e.message : null
+    this.latencyMs = null
+    this.fail(busy ? e.message : `Нет свободного порта: ${(e as Error).message}`)
+  }
+
+  /** 1.1.0: «Порт» changed. With the VPN on the client restarts on the new port; Claude's own port stays. */
+  private async applyPort(): Promise<void> {
+    this.portError = null
+    if (!this.enabled) {
+      this.changed()
+      return
+    }
+    this.cancelRetry()
+    this.stopProbe()
+    this.stopClient()
+    this.ports = null
+    this.portsReady = null
+    this.lastError = null
+    this.attempt = 0
+    try {
+      await this.ensurePorts()
+    } catch (e) {
+      this.failPorts(e)
+      return
+    }
+    this.startClient()
+    // The PAC names the apps port: the system reads it again.
+    if (this.pacApplied) await this.applySystemPac()
+  }
+
+  /**
+   * 1.1.0: for Qclod's own «Просмотр». The VPN on — Claude's local proxy (no
+   * listener yet — a dead port, never the computer's own address); off — null.
+   */
+  localProxyPort(): number | null {
+    return this.enabled ? (this.ports?.http ?? DEAD_PORT) : null
   }
 
   /** The tg://socks link for Telegram Desktop, on the fixed SOCKS5 port. */
@@ -610,6 +681,7 @@ export class VpnService {
     this.retry = null
     this.exit = null
     this.exitChanged = false
+    this.portError = null
     this.status = 'off'
     if (was) this.note('Отключено')
     this.changed()
@@ -696,6 +768,7 @@ export class VpnService {
       if (/занят/.test(this.lastError)) {
         this.ports = null
         this.portsReady = null
+        this.httpPort = null
       }
       this.status = 'reconnecting'
       this.scheduleRetry(() => {

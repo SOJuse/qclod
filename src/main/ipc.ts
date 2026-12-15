@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { checkEnvironment } from './setup/environment'
 import { locateAgent } from './setup/findAgent'
 import { LoginWatch, openLoginWindow, readAuthStatus } from './setup/auth'
@@ -6,6 +6,8 @@ import { detectInstallMethods, installWithFallback, InstallSlot } from './setup/
 import { fakeInstaller, type FakeInstallConfig } from './setup/fakeInstall'
 import { CHANNELS } from '../shared/channels'
 import { offScreen } from './window'
+import { openWebLink } from './browser/links'
+import { isLinkPlace } from '../shared/webLinks'
 import { withFault } from './testSeams/ipcFaults'
 import type { AppSettings, AuthStatus } from '../shared/types'
 
@@ -144,13 +146,20 @@ export function registerBaseIpc(deps: BaseIpcDeps): void {
     return win.isMaximized()
   })
 
-  // A link in an answer opens in the browser. The window itself must never
-  // navigate: it is the app, and a page loaded into it would run beside the
-  // preload bridge.
+  // A link in an answer opens in the browser or in «Просмотр», as the setting
+  // says (browser/links.ts). The window itself must never navigate: it is the
+  // app, and a page loaded into it would run beside the preload bridge.
   ipcMain.handle(CHANNELS.openExternal, async (_e, url: unknown) => {
     if (typeof url !== 'string') return
     if (!/^https?:\/\//i.test(url)) return
-    await shell.openExternal(url)
+    await openWebLink(url)
+  })
+
+  // 1.1.0: the same, where the person said for this one link (the link menu, a card's «Открыть»).
+  ipcMain.handle(CHANNELS.openLink, async (_e, url: unknown, place: unknown) => {
+    if (typeof url !== 'string' || !isLinkPlace(place)) return
+    if (!/^https?:\/\//i.test(url)) return
+    await openWebLink(url, place)
   })
 
   ipcMain.handle(CHANNELS.windowClose, () => {

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { CHANNELS } from '../shared/channels'
+import { resolveLookPlatform } from '../shared/platform'
 import type { VoiceErrorCode, VoiceEvent, VoiceModelId, VoiceModelsSnapshot } from '../shared/voice'
 import type { VpnCheck, VpnMode, VpnView } from '../shared/vpn'
 import type { AccountLoginProgress, AccountsView } from '../shared/accounts'
@@ -63,8 +64,15 @@ function on<T>(channel: string, cb: (payload: T) => void): () => void {
  * bridge, so the renderer can only reach what is listed here.
  */
 const api = {
-  /** `process.platform` for the window: key labels, the Mac title bar. */
-  platform: process.platform as 'win32' | 'darwin' | 'linux',
+  /**
+   * `process.platform` for the window: key labels, the Mac title bar. In dev
+   * and e2e builds QCLOD_LOOK_PLATFORM=darwin|win32 shows the other system's
+   * look (npm run dev:mac); a release build has no such branch.
+   */
+  platform: resolveLookPlatform(
+    process.platform,
+    __QCLOD_TEST_SEAMS__ ? process.env['QCLOD_LOOK_PLATFORM'] : undefined
+  ),
 
   /**
    * e2e only (QCLOD_E2E_THROW_IN_PANE): false in a release build. Chromium on
@@ -89,6 +97,8 @@ const api = {
   activateTab: (id: TabId): Promise<void> => ipcRenderer.invoke(CHANNELS.tabsActivate, id),
   updateTab: (id: TabId, patch: Partial<PersistedTab>): Promise<TabState | undefined> =>
     ipcRenderer.invoke(CHANNELS.tabsUpdate, id, patch),
+  /** A chat's place among the chats of its project: before `beforeId`, or last (null). False — nothing moved. */
+  moveTab: (id: TabId, beforeId: TabId | null): Promise<boolean> => ipcRenderer.invoke(CHANNELS.tabsMove, id, beforeId),
   restartTab: (id: TabId): Promise<void> => ipcRenderer.invoke(CHANNELS.tabsRestart, id),
   retryTab: (id: TabId): Promise<void> => ipcRenderer.invoke(CHANNELS.tabsRetry, id),
   /** «Перезапустить сессию»: the same conversation in a new Claude Code process; false when nothing restarted. */
@@ -198,7 +208,11 @@ const api = {
   /** Fire-and-forget: an error the window caught in itself, for the log. */
   reportError: (report: RendererErrorReport): void => ipcRenderer.send(CHANNELS.rendererError, report),
 
+  /** A web link, where the setting «Открывать ссылки» says: Qclod's «Просмотр» or the browser. */
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke(CHANNELS.openExternal, url),
+  /** 1.1.0: the same link where the person said, whatever the setting. */
+  openLink: (url: string, place: 'inside' | 'browser'): Promise<void> =>
+    ipcRenderer.invoke(CHANNELS.openLink, url, place),
 
   checkEnvironment: (): Promise<EnvironmentReport> => ipcRenderer.invoke(CHANNELS.setupCheck),
   installAgent: (): Promise<boolean> => ipcRenderer.invoke(CHANNELS.setupInstall),
@@ -242,13 +256,19 @@ const api = {
   /** «Убрать из списка»: the project leaves the sidebar. */
   forgetProject: (cwd: string, hostId?: string): Promise<LayoutState> =>
     ipcRenderer.invoke(CHANNELS.projectForget, cwd, hostId),
+  /** A project's place in the sidebar, by its key: before `beforeKey`, or last (null). */
+  moveProject: (key: string, beforeKey: string | null): Promise<LayoutState> =>
+    ipcRenderer.invoke(CHANNELS.projectMove, key, beforeKey),
+  /** «Переименовать» on a past conversation; false when nothing was written. */
+  renameProjectSession: (cwd: string, sessionId: string, title: string, hostId?: string): Promise<boolean> =>
+    ipcRenderer.invoke(CHANNELS.projectRenameSession, cwd, sessionId, title, hostId),
   /** The window that would not start: try it again. */
   retryRenderer: (): Promise<void> => ipcRenderer.invoke(CHANNELS.rendererRetry),
   openLogs: (): Promise<void> => ipcRenderer.invoke(CHANNELS.logsOpen),
 
   // — stage 6
   /** The Mac application menu (Настройки…): the window does what the key would. */
-  onAppAction: (cb: (id: 'settings' | 'newTab') => void) => on(CHANNELS.appAction, cb),
+  onAppAction: (cb: (id: 'settings' | 'newTab' | 'vpnSettings') => void) => on(CHANNELS.appAction, cb),
 
   // — stage 3: autonomy
   /** «Остановить таймер», or the person started answering: no auto-answer for this card. */
@@ -389,6 +409,7 @@ const api = {
       mode?: VpnMode
       strict?: boolean
       alignLocale?: boolean
+      fixedPort?: number | null
     }): Promise<VpnView> =>
       ipcRenderer.invoke(CHANNELS.vpnSetOptions, o),
     connect: (): Promise<VpnView> => ipcRenderer.invoke(CHANNELS.vpnConnect),

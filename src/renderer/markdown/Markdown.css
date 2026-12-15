@@ -30,7 +30,7 @@
 }
 
 /* ------------------------------------------------------------- headings */
-/* h1 2xl; h2 and h3 both xl, told apart by weight (strong vs medium); h4-h6 lg, dim. */
+/* h1 2xl; h2 and h3 both xl, told apart by weight (strong vs medium); h4-h6 dim: lg strong, lg medium, md medium. */
 
 .md-h {
   margin: 18px 0 8px;
@@ -47,7 +47,7 @@
 
 .md-h2 {
   font-size: var(--text-xl);
-  color: color-mix(in srgb, var(--accent) 35%, var(--text));
+  color: var(--text);
 }
 
 .md-h3 {
@@ -62,6 +62,15 @@
   color: var(--text-dim);
 }
 
+.md-h5,
+.md-h6 {
+  font-weight: var(--weight-medium);
+}
+
+.md-h6 {
+  font-size: var(--text-md);
+}
+
 /* ---------------------------------------------------------------- lists */
 
 .md-list {
@@ -74,11 +83,22 @@
 }
 
 .md-list li::marker {
-  color: var(--accent);
+  color: var(--text-faint);
 }
 
 .md-list .md-list {
   margin: 3px 0;
+}
+
+/* What lies under an item besides its first line: more paragraphs, code. */
+.md-list li > .md-p,
+.md-task-body > .md-p {
+  margin: 6px 0;
+}
+
+.md-list li > .md-codeblock,
+.md-task-body > .md-codeblock {
+  margin: 6px 0;
 }
 
 li.md-task {
@@ -87,6 +107,11 @@ li.md-task {
   display: flex;
   gap: 8px;
   align-items: baseline;
+}
+
+.md-task-body {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .md-check {
@@ -109,7 +134,7 @@ li.md-task {
 
 .md strong {
   font-weight: var(--weight-strong);
-  color: color-mix(in srgb, var(--accent) 22%, var(--text));
+  color: var(--text);
 }
 
 .md em {
@@ -212,7 +237,7 @@ li.md-task {
 .md-quote {
   margin: 10px 0;
   padding: 2px 0 2px 12px;
-  border-left: 2px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-left: 2px solid var(--border-strong);
   color: var(--text-dim);
 }
 
@@ -244,6 +269,14 @@ li.md-task {
   padding: 6px 11px;
   text-align: left;
   border-bottom: 1px solid var(--border);
+}
+
+.md-table .is-center {
+  text-align: center;
+}
+
+.md-table .is-right {
+  text-align: right;
 }
 
 .md-table th {

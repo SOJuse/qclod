@@ -122,3 +122,197 @@
   font-size: var(--text-xs);
   text-align: center;
 }
+
+/* «Начать с промта»: the owner's starter prompts, a row each — one click sends it. */
+.starters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.starters-head,
+.starters.is-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.starters.is-empty {
+  flex-direction: row;
+}
+
+.starters-title {
+  flex: 1 1 auto;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.starters-pitch {
+  flex: 1 1 240px;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+}
+
+.starters-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.starters-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-hair);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.starters-more {
+  align-self: flex-start;
+}
+
+.starter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.starter-send {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.starter-send:hover,
+.starter-send:focus-visible {
+  border-color: var(--border-strong);
+  background: var(--hover-fill);
+}
+
+.starter-send svg {
+  flex: 0 0 auto;
+  align-self: center;
+  color: var(--text-faint);
+}
+
+.starter-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.starter-line {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.starter-keys {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--text-faint);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.starter-insert {
+  flex: 0 0 auto;
+}
+
+/* The whole filled-in text, under the row it belongs to. It never takes the
+   pointer: the rows it covers stay one move away. */
+.starter-preview {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + var(--gap-hair));
+  right: 0;
+  left: 0;
+  display: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: var(--now-list-max-h);
+  padding: var(--space-3);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-menu);
+  pointer-events: none;
+}
+
+/* A pause first: passing over the list does not flash a preview per row. */
+.starter:hover > .starter-preview,
+.starter:focus-within > .starter-preview {
+  display: flex;
+  animation: starter-preview-in var(--dur-fast) var(--ease) calc(var(--dur) * 2) both;
+}
+
+@keyframes starter-preview-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.starter-preview-note {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+}
+
+.starter-preview-text {
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .starter-send {
+    transition: none;
+  }
+
+  .starter:hover > .starter-preview,
+  .starter:focus-within > .starter-preview {
+    animation: none;
+  }
+}

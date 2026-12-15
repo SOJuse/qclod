@@ -3,6 +3,7 @@ import type { VoiceSettings } from './voice'
 import type { HostInfo, ServerAuth } from './relayProtocol'
 
 import type { DiffHunk } from './toolView'
+import type { LinkOpenMode } from './webLinks'
 
 export type TabId = string
 
@@ -138,7 +139,14 @@ export type RibbonItem =
       relay?: { cardId: string; agent: string }
     })
   /** The agent finished a turn: when, and how long the turn took. */
-  | (RibbonBase & { kind: 'turnEnd'; at: number; durationMs?: number; failed?: true })
+  | (RibbonBase & {
+      kind: 'turnEnd'
+      at: number
+      durationMs?: number
+      failed?: true
+      /** Why it stopped early, when the SDK's result says (a limit of turns, of spend). */
+      reason?: string
+    })
   | (RibbonBase & { kind: 'agentText'; text: string; streaming: boolean })
   | (RibbonBase & { kind: 'thinking'; text: string; done: boolean; durationMs: number })
   | (RibbonBase & ToolCallData & {
@@ -494,6 +502,8 @@ export interface PersistedTab {
   id: TabId
   cwd: string
   title: string
+  /** The title is the person's own («Переименовать»): no automatic title replaces it. Kept in tabs.json. */
+  titleCustom?: true
   overrides: LaunchOverrides
   /** Lets the tab pick its conversation back up after a restart (spec 6.9). */
   lastSessionId?: string
@@ -641,6 +651,12 @@ export interface AppSettings {
    * own «Enabled by default» — the host has to ask (phone-chrome).
    */
   chrome: boolean
+  /** The sidebar lists each project's past conversations under its chats. Off: they are found by the search only. */
+  sidebarPast: boolean
+  /** A chat's row also says its account, Remote Control and server. Off: the status and the title alone. */
+  sidebarDetails: boolean
+  /** 1.1.0: «Открывать ссылки» — which web links open in Qclod's «Просмотр» (through the VPN), which in the browser. */
+  openLinks: LinkOpenMode
   /** Stage 5: voice input — the chosen model and the replacement dictionary. */
   voice: VoiceSettings
   defaults: LaunchOverrides
@@ -832,7 +848,15 @@ export interface RendererErrorReport {
 // ------------------------------------------- этап 7: шаблоны, Git, поиск по истории
 
 /** Limits of the owner's prompt templates (userData/templates.json). */
-export const TEMPLATE_LIMITS = { maxCount: 500, title: 80, body: 20_000, saveMany: 50 } as const
+export const TEMPLATE_LIMITS = {
+  maxCount: 500,
+  title: 80,
+  body: 20_000,
+  saveMany: 50,
+  /** How many projects one starter can be tied to, and how long a project key may be. */
+  projects: 50,
+  projectKey: 1100
+} as const
 
 /** A prompt template: inserted at the caret; `{{что подставить}}` marks a place to fill. */
 export interface PromptTemplate {
@@ -842,14 +866,27 @@ export interface PromptTemplate {
   origin: 'manual' | 'harvest'
   createdAt: number
   updatedAt: number
+  /** 1.1.0: a starter — a button on the empty chat that sends the text as the first message. */
+  starter?: true
+  /** A starter's projects, as projectKey(cwd, hostId); absent — every project. */
+  projects?: string[]
+  /** A starter's place among the buttons, lowest first; main numbers a new one last. */
+  order?: number
 }
 
-/** What the window sends to save: no id — a new template. */
+/**
+ * What the window sends to save: no id — a new template. On an update a
+ * starter field left out stays as it was; `starter: false` takes the button
+ * (with its projects and place) away, `projects: []` means every project.
+ */
 export interface TemplateDraft {
   id?: string
   title: string
   body: string
   origin?: 'manual' | 'harvest'
+  starter?: boolean
+  projects?: string[]
+  order?: number
 }
 
 /** One project in «Собрать мои шаблоны»: how much of it would be read. */

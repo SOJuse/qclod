@@ -215,7 +215,8 @@ test('пути в выводе команды и в списке найденн�
   await command.locator('[data-testid="tool-stdout"] [data-testid="path-link"]').click()
   await expect.poll(shellLog).toEqual([{ action: 'open', path: aTs() }])
 
-  const search = win.locator('.tool-card[data-category="read"]').first()
+  // Glob looks for files: since 1.1.0 its card is a search one.
+  const search = win.locator('.tool-card[data-category="search"]').first()
   await search.locator('[data-testid="tool-head"]').click()
   await expect(search.locator('[data-testid="tool-match"] [data-testid="path-link"]')).toHaveText(aTs())
 })

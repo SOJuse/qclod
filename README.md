@@ -36,13 +36,15 @@ everything the `claude` CLI does, with the controls an engineer actually wants o
 
 | | |
 |---|---|
-| 🗂 **Projects, tabs, splits** | Projects and their chats in the sidebar; up to four chats side by side. `⌘K` / `Ctrl+K` searches chats, projects, past conversations (full text), files, templates and actions. |
+| 🗂 **Projects, tabs, splits** | Projects and their chats in the sidebar — rename (`F2`), drag to reorder; up to four chats side by side. `⌘K` / `Ctrl+K` searches chats, projects, past conversations (full text), files, templates and actions. |
 | 🧠 **Context & limits, live** | Context window breakdown (messages / system prompt / compaction reserve / free), 5-hour and weekly plan limits with reset times, MCP server status — always one glance away. |
 | 🤖 **Subagents you can see** | Background agents as a board, a graph or a timeline, each with its own feed. Message an agent, stop one, or stop them all. |
 | 🛡 **Permission modes** | `ask` · `accept edits` · `plan` · `auto-yes` · `classifier` · `allow-listed only` · `no checks`. Deny with a reason, edit a plan before approving, allow for the session only. |
 | 🔁 **Works while you don't** | Auto-answers after a timeout, resumes after a crash or a hit limit, keeps the machine awake while the agent works, moves a chat to the next account at a limit. |
 | 🌐 **SSH servers** | Run the agent on a Linux box through a small relay daemon: it keeps working with your laptop closed, and the chat resumes where it was. Remote files, `@`-mentions, uploads and a terminal. |
 | 🔒 **Account protection** | A per-app tunnel (sing-box / Hysteria2) for every local `claude` process with a kill-switch, exit-region check and matching time zone. [More ↓](#-account-protection) |
+| 🚀 **Starter prompts** | Your own opening prompts as buttons on an empty chat: one click fills in project, path, branch and date and sends it. |
+| 🔗 **In-app viewer** | Claude links and artifacts open in Qclod's own window, through the tunnel; pick the local VPN port yourself. |
 | 🧩 **Git panel, templates, voice** | Diff and commit selected files; reusable prompt templates (and “harvest my templates” from your history); local push-to-talk dictation on Windows. |
 | 📱 **Remote Control** | Continue the same session from your phone or claude.ai. |
 

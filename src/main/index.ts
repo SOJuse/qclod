@@ -521,7 +521,15 @@ if (gotLock) void app.whenReady().then(async () => {
   setLinkOpener(
     makeLinkOpener({
       mode: () => settings.openLinks,
-      inside: (url) => viewer.open(url),
+      inside: (url) => {
+        // e2e reads what «Просмотр» was asked to show; an off-screen test run loads no site.
+        if (__QCLOD_TEST_SEAMS__ && offScreen) {
+          const g = globalThis as { __qclodViewerOpens?: string[] }
+          ;(g.__qclodViewerOpens ??= []).push(url)
+          return
+        }
+        viewer.open(url)
+      },
       browser: (url) => shell.openExternal(url)
     })
   )

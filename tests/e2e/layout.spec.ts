@@ -40,6 +40,9 @@ async function at(app: ElectronApplication, win: Page, width: number, height = 7
 }
 
 async function check(win: Page, label: string, problems: string[]): Promise<void> {
+  // The dock's height reaches the layout through a ResizeObserver, in the frame
+  // that draws the change: looked at before that frame, the boxes are the old ones.
+  await win.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
   if (SHOTS) {
     mkdirSync(SHOTS, { recursive: true })
     await win.screenshot({ path: join(SHOTS, `${label}.png`) })

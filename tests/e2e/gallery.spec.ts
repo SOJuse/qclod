@@ -28,6 +28,35 @@ const EXPECTED_ROWS = [
   'ribbon-turnEnd'
 ]
 
+/** Every Markdown construct of the gallery's answers, by what the renderer makes of it (markdown/Markdown.tsx). */
+const EXPECTED_MARKDOWN: Record<string, string> = {
+  // One tag down: the window's title is the h1; «######» is a heading by role.
+  'заголовок 1': '.md h2.md-h1',
+  'заголовок 2': '.md h3.md-h2',
+  'заголовок 3': '.md h4.md-h3',
+  'заголовок 4': '.md h5.md-h4',
+  'заголовок 5': '.md h6.md-h5',
+  'заголовок 6': '.md [role="heading"].md-h6',
+  'абзац': '.md p.md-p',
+  'жирный': '.md strong',
+  'курсив': '.md em',
+  'зачёркнутый': '.md s',
+  'код в строке': '.md code.md-code',
+  'ссылка': '.md a.md-link',
+  'линия': '.md .md-rule',
+  'цитата': '.md blockquote.md-quote',
+  'список в цитате': '.md blockquote.md-quote .md-list',
+  'маркированный список': '.md ul.md-list',
+  'вложенный список': '.md .md-list .md-list',
+  'нумерованный список с трёх': '.md ol.md-list[start="3"]',
+  'блок кода в пункте списка': '.md .md-list .md-codeblock',
+  'сделанный пункт': '.md li.md-task .md-check.is-done',
+  'несделанный пункт': '.md li.md-task .md-check:not(.is-done)',
+  'таблица': '.md table.md-table',
+  'блок кода с языком': '.md .md-codeblock .md-codeblock-lang',
+  'подсветка кода': '.md .md-codeblock [class^="tok-"]'
+}
+
 /** The most screenfuls a walk takes before it gives up: the ribbon is long, not endless. */
 const MAX_SCREENS = 200
 
@@ -156,6 +185,12 @@ test('галерея: каждая строка ленты и каждая ко�
     await win.waitForTimeout(600)
     await shot(win, 'gallery-card-question')
     await question.locator('[data-testid="question-option"]', { hasText: GALLERY_ASKS.options[1]! }).click()
+    // A plan gets its card in plan mode (and in «авто-да»); in any other mode
+    // ExitPlanMode is one more permission. The person turns the mode on here,
+    // as they would before asking for a plan.
+    await win.locator('[data-testid="status-mode"]').click()
+    await win.locator('[data-testid="status-mode-option"][data-id="plan"]').click()
+    await expect(win.locator('[data-testid="status-mode"]')).toHaveAttribute('data-value', 'plan')
     await question.locator('[data-testid="question-submit"]').click()
 
     const plan = pinned.locator('[data-testid="plan-card"]')
@@ -184,7 +219,18 @@ test('галерея: каждая строка ленты и каждая ко�
     await shot(win, 'gallery-limit')
 
     // Folded: as the ribbon shows it by itself.
-    const folded = await walk(win, 'gallery')
+    const markdown = new Set<string>()
+    const folded = await walk(win, 'gallery', async (page) => {
+      const here = await page.evaluate(
+        (wanted) =>
+          Object.entries(wanted)
+            .filter(([, selector]) => document.querySelector(`[data-testid="ribbon"] ${selector}`) !== null)
+            .map(([what]) => what),
+        EXPECTED_MARKDOWN
+      )
+      for (const what of here) markdown.add(what)
+    })
+    for (const what of Object.keys(EXPECTED_MARKDOWN)) expect.soft([...markdown], `разметка: ${what}`).toContain(what)
     expect(folded.empty, 'пустые строки').toEqual([])
     expect(folded.unknown, 'строки «неизвестное событие»').toBe(0)
     expect(folded.screens, 'лента не кончилась за отведённое число экранов').toBeLessThan(MAX_SCREENS)

@@ -6,6 +6,7 @@ import { auditContrast } from './helpers/contrast'
 import { expectFocusRing, launchQclod, SIDEBAR_PAST } from './helpers/launch'
 import { shot } from './helpers/shot'
 import { onlyOn } from './helpers/platform'
+import { tokenRgb, tokenValue } from './helpers/tokens'
 
 const DAY = 24 * 60 * 60 * 1000
 const THREE_SESSIONS = {
@@ -196,7 +197,7 @@ test('«Сохранено» — цвет статуса у галочки, сл
       text: getComputedStyle(el).color,
       icon: getComputedStyle(el.querySelector('svg')!).color
     }))
-    expect(look).toEqual({ text: 'rgb(180, 180, 190)', icon: 'rgb(76, 195, 138)' }) // --text-dim, --status-ok
+    expect(look).toEqual({ text: tokenRgb('--text-dim'), icon: tokenRgb('--status-ok') })
   } finally {
     await app.close()
   }
@@ -248,7 +249,7 @@ test('модальные окна — один лист', async () => {
         const s = getComputedStyle(el)
         return { bg: s.backgroundColor, radius: s.borderTopLeftRadius }
       })
-      expect(look).toEqual({ bg: 'rgb(29, 29, 34)', radius: '6px' }) // --surface-raised, --radius-lg
+      expect(look).toEqual({ bg: tokenRgb('--surface-raised'), radius: tokenValue('--radius-lg') })
       await win.keyboard.press('Escape')
       await expect(win.locator('.sheet')).toHaveCount(0)
     }

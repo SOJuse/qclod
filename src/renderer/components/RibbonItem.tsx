@@ -238,7 +238,11 @@ export function RibbonRow({
   useEffect(() => {
     const el = host.current
     if (!el) return
-    const report = (): void => onMeasure(rowId, el.getBoundingClientRect().height)
+    const report = (): void => {
+      // The observer's last word about a row scrolled out of the window is «0 high»,
+      // and it can come before this effect is cleaned up: it is not the row's height.
+      if (el.isConnected) onMeasure(rowId, el.getBoundingClientRect().height)
+    }
     report()
     const observer = new ResizeObserver(report)
     observer.observe(el)

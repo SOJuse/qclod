@@ -142,7 +142,22 @@ async function settle(win: Page): Promise<void> {
 /** Compares the page (or one part of it) with its baseline. */
 async function snap(win: Page, name: string, opts: { part?: Locator; mask?: Locator[] } = {}): Promise<void> {
   await settle(win)
-  const mask = [...VOLATILE.map((sel) => win.locator(sel)), ...(opts.mask ?? [])]
+  // Only what is on top is covered: a mask drawn for a path under an open sheet would hide the sheet itself.
+  const seen: Locator[] = []
+  for (const sel of VOLATILE) {
+    for (const one of await win.locator(sel).all()) {
+      const onTop = await one
+        .evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          if (r.width === 0 || r.height === 0) return false
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+          return hit !== null && (el === hit || el.contains(hit) || hit.contains(el))
+        })
+        .catch(() => false)
+      if (onTop) seen.push(one)
+    }
+  }
+  const mask = [...seen, ...(opts.mask ?? [])]
   await expect(opts.part ?? win).toHaveScreenshot(`${name}.png`, { mask })
 }
 

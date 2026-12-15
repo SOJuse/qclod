@@ -1,7 +1,7 @@
 // 1.0.1: vpn — vpn.json in userData. The link is kept sealed by the OS (safeStorage), never in the clear.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_VPN_SITES, parseSites, type VpnExit, type VpnMode } from '../../shared/vpn'
+import { DEFAULT_VPN_SITES, isUserPort, parseSites, type VpnExit, type VpnMode } from '../../shared/vpn'
 import type { SavedProxy } from './systemProxy'
 
 export const VPN_FILE = 'vpn.json'
@@ -18,6 +18,8 @@ export interface VpnRecord {
   clientPid: number | null
   /** The SOCKS5 port for other apps, kept so Telegram's setup survives a restart. */
   socksPort: number | null
+  /** 1.1.0: the port the person chose for the apps listener; null — «Авто» (`socksPort`, else the next free one). */
+  fixedPort: number | null
   /** Защита аккаунта: no local Claude Code without a working, verified tunnel. */
   strict: boolean
   /** Claude Code gets the exit region's time zone and an English locale. */
@@ -35,6 +37,7 @@ export function defaultVpnRecord(): VpnRecord {
     savedProxy: null,
     clientPid: null,
     socksPort: null,
+    fixedPort: null,
     strict: false,
     alignLocale: true,
     lastExit: null
@@ -81,10 +84,8 @@ export function loadVpnRecord(dir: string): VpnRecord {
     sites: Array.isArray(o['sites']) ? parseSites(o['sites']) : d.sites,
     savedProxy: savedProxyOf(o['savedProxy']),
     clientPid: typeof o['clientPid'] === 'number' && Number.isInteger(o['clientPid']) ? o['clientPid'] : null,
-    socksPort:
-      typeof o['socksPort'] === 'number' && Number.isInteger(o['socksPort']) && o['socksPort'] > 1023 && o['socksPort'] < 65536
-        ? o['socksPort']
-        : null,
+    socksPort: isUserPort(o['socksPort']) ? o['socksPort'] : null,
+    fixedPort: isUserPort(o['fixedPort']) ? o['fixedPort'] : null,
     strict: typeof o['strict'] === 'boolean' ? o['strict'] : d.strict,
     alignLocale: typeof o['alignLocale'] === 'boolean' ? o['alignLocale'] : d.alignLocale,
     lastExit: exitOf(o['lastExit'])

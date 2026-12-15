@@ -71,10 +71,17 @@ export type FakeStep =
    * end of the turn. `times`: only the first N times it comes up in a session.
    */
   | { kind: 'limitHit'; type?: 'five_hour' | 'seven_day'; resetsInMs: number; times?: number; mainOnly?: boolean }
+  /**
+   * A turn that ends in an error which is no limit: an assistant message with
+   * `error` (default 'authentication_failed') and a result with is_error.
+   */
+  | { kind: 'turnError'; error?: string; text?: string }
   /** Says «картинок: N; типы: …; байт: M» about the images of the last send. */
   | { kind: 'reportInput' }
   /** A question answered on the phone: its signal aborts after afterMs (default 50), then `decision` rules. */
   | { kind: 'remoteAnswer'; name: string; input?: object; decision: 'allow' | 'deny'; afterMs?: number }
+  /** `message` goes out as it is, with a fresh uuid and the session id under it. */
+  | { kind: 'raw'; message: Record<string, unknown> }
 
 /** One task_progress of a subagent; `summary` only when given (probe 05b saw none in 25 s). */
 export interface FakeProgress {

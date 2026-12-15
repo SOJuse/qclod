@@ -2,6 +2,7 @@ import { test, expect, _electron as electron, type ElectronApplication } from '@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { onlyOn } from './helpers/platform'
 
 /**
  * The update strip against the fake source (QCLOD_FAKE_UPDATE): GitHub is
@@ -27,6 +28,7 @@ const restarts = (app: ElectronApplication): Promise<number> =>
   app.evaluate(() => (globalThis as { __qclodUpdateRestarts?: number }).__qclodUpdateRestarts ?? 0)
 
 test('скачанная версия: полоса, «Перезапустить» ставит её, «Позже» прячет', async () => {
+  onlyOn('win32', 'обновление на месте (electron-updater, NSIS) — только Windows; на Mac полосы «Перезапустить» нет')
   const { app, profile } = await launch('{"version":"9.9.9"}')
   try {
     const win = await app.firstWindow()

@@ -49,6 +49,19 @@
   box-shadow: var(--shadow-menu);
 }
 
+/* The strip under the floating dock is opaque: the ribbon's last lines do not peek out below the input. */
+.chat-body::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--space-3);
+  z-index: 3;
+  background: var(--bg);
+  pointer-events: none;
+}
+
 /* Inside the dock every strip takes the dock's width, not the column's again, and keeps its height. */
 .chat-pane .composer-dock > *,
 .chat-pane .composer-dock-scroll > * {

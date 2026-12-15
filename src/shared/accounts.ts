@@ -21,6 +21,8 @@ export interface AccountView {
   limitedUntil?: number
   /** Окна лимитов, какими их последний раз видел чат этой учётки. */
   limits?: { fiveHour: LimitWindow | null; sevenDay: LimitWindow | null }
+  /** Чат перешёл на неё при лимите, а она не ответила: почему. При лимите такую пропускаем. */
+  problem?: string
 }
 
 export interface AccountsView {
@@ -62,5 +64,12 @@ export const ACCOUNT_TEXTS = {
   switched: (name: string) => `Чат переведён на учётку «${name}».`,
   fresh: (name: string) =>
     `Разговор продолжится с начала под учёткой «${name}»: прошлую переписку перенести не удалось.`,
-  limitSwitched: (from: string, to: string) => `Лимит учётки «${from}» — переключились на «${to}».`
+  limitSwitched: (from: string, to: string) => `Лимит учётки «${from}» — переключились на «${to}».`,
+  /** `reason` — с маленькой буквы и без точки (core/autonomy/texts.ts SWITCH_PROBE_TEXTS). */
+  probeFailedNext: (name: string, reason: string) =>
+    `Учётка «${name}» не ответила после переключения: ${reason}. Пробую следующую.`,
+  probeFailedLast: (name: string, reason: string) => `Учётка «${name}» не ответила после переключения: ${reason}.`,
+  backToLimited: (name: string) => `Других учёток нет — жду сброса лимита «${name}».`,
+  /** Строка в настройках у учётки, которая не ответила. */
+  problem: (reason: string) => `Не ответила после переключения: ${reason}`
 } as const

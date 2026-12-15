@@ -11,6 +11,10 @@ import {
   writeDownloadManifest,
   writeSpeechWav
 } from './helpers/voice'
+import { onlyOn, skipOnCi } from './helpers/platform'
+
+// Voice is Windows-only in 1.0 (G11): on a Mac there is no «Голос» section and no microphone button state.
+onlyOn('win32', 'голосовой ввод — только Windows (G11)')
 
 // Этап 5, задача 12: voice in the window, on the fake engine and Chromium's fake microphone.
 
@@ -204,6 +208,7 @@ test('Whisper без NVIDIA — «Скачать» неактивна, «Нуж�
 })
 
 test('кнопкой: серый текст, потом фразы в поле со словарём, ничего не отправлено', async () => {
+  skipOnCi('у раннера нет звукового устройства: микрофон «unavailable»')
   const run = await start({ seed: 'gigaam-v3', speech: SCRIPT, wav: TWO_PHRASES })
   try {
     const { win } = run
@@ -224,6 +229,7 @@ test('кнопкой: серый текст, потом фразы в поле �
 })
 
 test('Ctrl+Пробел: удержание 2,5 с пишет, отпускание останавливает', async () => {
+  skipOnCi('у раннера нет звукового устройства: микрофон «unavailable»')
   const run = await start({ seed: 'gigaam-v3', speech: SCRIPT, wav: ONE_PHRASE })
   try {
     const { win } = run
@@ -242,6 +248,7 @@ test('Ctrl+Пробел: удержание 2,5 с пишет, отпускан�
 })
 
 test('после стопа можно печатать и говорить снова', async () => {
+  skipOnCi('у раннера нет звукового устройства: микрофон «unavailable»')
   const run = await start({ seed: 'gigaam-v3', speech: ['Проверь тесты.'], wav: ONE_PHRASE })
   try {
     const { win } = run
@@ -262,6 +269,7 @@ test('после стопа можно печатать и говорить сн
 })
 
 test('Esc во время записи останавливает голос, агент не прерван', async () => {
+  skipOnCi('у раннера нет звукового устройства: микрофон «unavailable»')
   const run = await start({
     seed: 'gigaam-v3',
     speech: SCRIPT,
@@ -311,6 +319,7 @@ test('запрет микрофона Windows — текст и кнопка п�
 })
 
 test('падение движка: сообщение; следующее нажатие пишет снова', async () => {
+  skipOnCi('у раннера нет звукового устройства: микрофон «unavailable»')
   const run = await start({
     seed: 'gigaam-v3',
     speech: ['Проверь тесты.'],

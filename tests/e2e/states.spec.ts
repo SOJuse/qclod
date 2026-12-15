@@ -2,8 +2,10 @@ import { test, expect, type ElectronApplication, type Locator } from '@playwrigh
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launchQclod } from './helpers/launch'
+import { launchQclod, SIDEBAR_PAST } from './helpers/launch'
 import { shot } from './helpers/shot'
+import { onlyOn } from './helpers/platform'
+import { tokenRgb } from './helpers/tokens'
 
 /**
  * Loading, empty and error states of every screen that waits on the main
@@ -25,6 +27,7 @@ const HISTORY = JSON.stringify({
 
 test('история в боковой панели: загрузка, затем ошибка с причиной и «Повторить»', async () => {
   const { app, win } = await launchQclod({
+    settings: SIDEBAR_PAST,
     env: {
       QCLOD_FAKE_HISTORY: HISTORY,
       QCLOD_FAKE_SLOW: '{"projects:history":1500}',
@@ -55,6 +58,7 @@ test('история в боковой панели: загрузка, зате�
 
 test('история в боковой панели: «Повторить» читает заново и показывает список', async () => {
   const { app, win } = await launchQclod({
+    settings: SIDEBAR_PAST,
     env: {
       QCLOD_FAKE_HISTORY: HISTORY,
       QCLOD_FAKE_FAIL: '{"projects:history":"нет доступа"}',
@@ -74,6 +78,7 @@ test('история в боковой панели: «Повторить» чи
 
 test('история в боковой панели: при перечитывании список стоит на месте, «Загружаю…» не мигает', async () => {
   const { app, win } = await launchQclod({
+    settings: SIDEBAR_PAST,
     env: { QCLOD_FAKE_HISTORY: HISTORY, QCLOD_FAKE_SLOW: '{"projects:history":1500}' }
   })
   try {
@@ -102,6 +107,7 @@ test('история в боковой панели: при перечитыва
 test('история в боковой панели: «Начать заново» перечитывает её, как закрытие чата', async () => {
   // The first read fails; nothing but the restart asks again.
   const { app, win } = await launchQclod({
+    settings: SIDEBAR_PAST,
     env: {
       QCLOD_FAKE_HISTORY: HISTORY,
       QCLOD_FAKE_FAIL: '{"projects:history":"нет доступа"}',
@@ -231,7 +237,7 @@ test('настройки: сохранение упало — «Не сохра�
     const failed = win.locator('[data-testid="settings-save-failed"]')
     await expect(failed).toHaveText('Не сохранилось: диск полон')
     // The reason reads in text colour (--text); red stays on the icon.
-    await expect(failed).toHaveCSS('color', 'rgb(236, 236, 241)')
+    await expect(failed).toHaveCSS('color', tokenRgb('--text'))
     await expect(win.locator('[data-testid="settings-saved"]')).toHaveCount(0)
     await shot(win, '09-settings-save-failed')
   } finally {
@@ -341,6 +347,7 @@ test('установка: «Проверить снова» — «Проверя
 })
 
 test('установка не удалась — журнал виден и можно повторить', async () => {
+  onlyOn('win32', 'экран установки с кнопкой «Установить» (winget/npm) есть только на Windows; на Mac — команда для Терминала')
   const { app, win } = await launchQclod({
     env: {
       QCLOD_USER_DATA: missingAgentProfile(),

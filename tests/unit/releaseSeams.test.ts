@@ -40,6 +40,8 @@ describe('проверка релизной сборки на тестовые �
       '__qclodAgentStarts',
       '__qclodUpdateRestarts',
       '__qclodHasSession',
+      // 1.1.0: what «Просмотр» was asked to show.
+      '__qclodViewerOpens',
       'Тестовая сборка не запускает',
       // The renderer's pane-throw seam, by the error it throws.
       'e2e: render error in a pane'

@@ -86,6 +86,9 @@ describe('settingsStore', () => {
     autoAnswerMinutes: 12,
     openAtLogin: false,
     chrome: false,
+    sidebarPast: true,
+    sidebarDetails: true,
+    openLinks: 'all',
     voice: { model: 'parakeet-v3', replacements: [{ from: 'клод', to: 'Claude' }] },
     defaults: { permissionMode: 'plan', model: 'm' }
   }
@@ -112,6 +115,31 @@ describe('settingsStore', () => {
     }
     expect(sanitizeSettingsFields({ autoAnswerMinutes: 1 })).toEqual({ autoAnswerMinutes: 1 })
     expect(sanitizeSettingsFields({ autoAnswerMinutes: 60 })).toEqual({ autoAnswerMinutes: 60 })
+  })
+
+  test('боковая панель: прошлые чаты и подробности выключены по умолчанию и принимают только boolean', () => {
+    expect(DEFAULT_SETTINGS.sidebarPast).toBe(false)
+    expect(DEFAULT_SETTINGS.sidebarDetails).toBe(false)
+    const dir = freshDir()
+    // A settings.json from before the fields existed.
+    writeFileSync(join(dir, SETTINGS_FILE), JSON.stringify({ soundEnabled: false }), 'utf8')
+    expect(loadSettings(dir).sidebarPast).toBe(false)
+    expect(loadSettings(dir).sidebarDetails).toBe(false)
+    writeFileSync(join(dir, SETTINGS_FILE), JSON.stringify({ sidebarPast: true, sidebarDetails: 'да' }), 'utf8')
+    expect(loadSettings(dir).sidebarPast).toBe(true)
+    expect(loadSettings(dir).sidebarDetails).toBe(false)
+    rmSync(dir, { recursive: true, force: true })
+
+    expect(sanitizeSettingsFields({ sidebarPast: true, sidebarDetails: false })).toEqual({
+      sidebarPast: true,
+      sidebarDetails: false
+    })
+    for (const bad of ['true', 1, null, {}]) {
+      expect(sanitizeSettingsFields({ sidebarPast: bad, sidebarDetails: bad }), String(bad)).toEqual({})
+    }
+    const base = { ...DEFAULT_SETTINGS, defaults: { ...DEFAULT_SETTINGS.defaults } }
+    expect(mergeDefaults(base, { sidebarPast: true }).sidebarPast).toBe(true)
+    expect(mergeDefaults(base, { sidebarDetails: 1 } as never).sidebarDetails).toBe(false)
   })
 
   test('openAtLogin — только boolean', () => {

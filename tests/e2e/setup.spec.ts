@@ -2,6 +2,7 @@ import { test, expect, _electron as electron, type ElectronApplication, type Pag
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { onlyOn } from './helpers/platform'
 
 const SHOTS = resolve(__dirname, '../.artifacts')
 
@@ -69,6 +70,7 @@ const fakeAuth = (config: { sequence: string[]; pollMs?: number; maxMs?: number 
 })
 
 test('без Claude Code встречает экран установки, а не пустое окно', async () => {
+  onlyOn('win32', 'экран установки с кнопкой «Установить» (winget/npm) есть только на Windows; на Mac — команда для Терминала')
   const clean = cleanMachine()
   const { app, profile } = await launch('claude', { ...clean.env, ...fakeInstall({ methods: ['winget'], results: [] }) })
   try {
@@ -92,6 +94,7 @@ test('без Claude Code встречает экран установки, а н
 })
 
 test('над экраном установки — полоса окна: его можно двигать, свернуть, развернуть и закрыть', async () => {
+  onlyOn('win32', 'свои кнопки окна есть только на Windows; на Mac — системные светофоры')
   const clean = cleanMachine()
   const { app, profile } = await launch('claude', { ...clean.env, ...fakeInstall({ methods: ['winget'], results: [] }) })
   try {
@@ -119,6 +122,7 @@ test('над экраном установки — полоса окна: его
 })
 
 test('кнопка установки активна — ставить есть чем, и ничего больше не просят', async () => {
+  onlyOn('win32', 'экран установки с кнопкой «Установить» (winget/npm) есть только на Windows; на Mac — команда для Терминала')
   const clean = cleanMachine()
   const { app, profile } = await launch('claude', { ...clean.env, ...fakeInstall({ methods: ['winget'], results: [] }) })
   try {
@@ -152,6 +156,7 @@ test('с установленным агентом экран установки
 })
 
 test('ставит, затем ведёт ко входу', async () => {
+  onlyOn('win32', 'экран установки с кнопкой «Установить» (winget/npm) есть только на Windows; на Mac — команда для Терминала')
   const dir = mkdtempSync(join(tmpdir(), 'qclod-agent-'))
   const agent = join(dir, 'claude.exe')
   const { app, profile } = await launch(agent, {
@@ -193,6 +198,7 @@ test('ставит, затем ведёт ко входу', async () => {
 })
 
 test('winget упал — поставил npm', async () => {
+  onlyOn('win32', 'winget и npm-установка — только Windows')
   const dir = mkdtempSync(join(tmpdir(), 'qclod-agent-'))
   const agent = join(dir, 'claude.exe')
   const { app, profile } = await launch(agent, {
@@ -213,6 +219,7 @@ test('winget упал — поставил npm', async () => {
 })
 
 test('установка не вышла — можно ещё раз или в настройки', async () => {
+  onlyOn('win32', 'экран установки с кнопкой «Установить» (winget/npm) есть только на Windows; на Mac — команда для Терминала')
   const clean = cleanMachine()
   const { app, profile } = await launch('claude', { ...clean.env, ...fakeInstall({ methods: ['winget'], results: [false] }) })
   try {
@@ -230,6 +237,7 @@ test('установка не вышла — можно ещё раз или в 
 })
 
 test('нечем ставить — ведёт в настройки', async () => {
+  onlyOn('win32', 'экран установки с кнопкой «Установить» (winget/npm) есть только на Windows; на Mac — команда для Терминала')
   const clean = cleanMachine()
   const { app, profile } = await launch('claude', { ...clean.env, ...fakeInstall({ methods: [], results: [] }) })
   try {
@@ -253,6 +261,7 @@ test('нечем ставить — ведёт в настройки', async () 
 })
 
 test('обёртка .cmd названа', async () => {
+  onlyOn('win32', '.cmd-обёртка npm бывает только на Windows')
   const dir = mkdtempSync(join(tmpdir(), 'qclod-agent-'))
   const shim = join(dir, 'claude.cmd')
   writeFileSync(shim, '@echo off\r\n', 'utf8')

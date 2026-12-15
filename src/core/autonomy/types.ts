@@ -44,6 +44,11 @@ export type AutonomyInput =
   | { type: 'processDied'; cause: 'crash' | 'login' }
   /** Учётки: the host could not move the chat to another account after `switchAccount`. */
   | { type: 'switchFailed'; resetsAt: number | null; weekly: boolean }
+  /**
+   * Учётки: the process of the account the chat was moved to died — before it
+   * introduced itself, or while its first «продолжай» was being answered.
+   */
+  | { type: 'switchDied'; reason?: string }
   | { type: 'remote'; info: RemoteInfo }
   /** The person's own Remote Control switch. */
   | { type: 'remoteWanted'; wanted: boolean }
@@ -65,8 +70,13 @@ export type AutonomyCommand =
    * Учётки: a limit was hit and another account can take the work — the host
    * moves the chat there; the next processUp carries on with «продолжай».
    * resetsAt (ms) and weekly are this account's limit, for the host to remember.
+   * failed — the account the chat was moved to did not take the work (the
+   * switch probe): the host tries the next one, or goes back and answers
+   * `switchFailed`; resetsAt and weekly are still the first account's limit.
    */
-  | { type: 'switchAccount'; resetsAt: number | null; weekly: boolean }
+  | { type: 'switchAccount'; resetsAt: number | null; weekly: boolean; failed?: { reason: string } }
+  /** Учётки: the moved chat's first turn under the new account went through. */
+  | { type: 'switchSettled' }
 
 /** What the core has to say; the host turns it into text (texts.ts) and a ribbon notice. */
 export type AutonomyNotice =

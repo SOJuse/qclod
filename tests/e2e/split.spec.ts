@@ -2,7 +2,8 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launchQclod } from './helpers/launch'
+import { launchQclod, SIDEBAR_PAST } from './helpers/launch'
+import { skipOnCi } from './helpers/platform'
 
 /** Wide enough for four panes at --pane-min-w with room to move a splitter. */
 const SIZE = { width: 1900, height: 900 }
@@ -41,6 +42,7 @@ async function hoverDrag(win: Page, row: Locator, pane: Locator, x: number, chec
 }
 
 test('чаты перетаскиваются из боковой панели в сплит: до четырёх, ширина мышью, всё переживает перезапуск', async () => {
+  skipOnCi('экран раннера 1024 пикселя: четыре панели по 320 в окно не помещаются')
   const folder = mkdtempSync(join(tmpdir(), 'qclod-split-dir-'))
   const profile = mkdtempSync(join(tmpdir(), 'qclod-split-profile-'))
   const env = { QCLOD_USER_DATA: profile, QCLOD_PICK_FOLDER: folder }
@@ -230,6 +232,8 @@ const HISTORY = {
 test('прошлая сессия, брошенная на правый край, открывается справа — две панели', async () => {
   const { app, win } = await launchQclod({
     env: { QCLOD_FAKE_HISTORY: JSON.stringify(HISTORY) },
+    // 1.1.0: the past rows are off by default.
+    settings: SIDEBAR_PAST,
     size: { width: 1400, height: 900 }
   })
   try {

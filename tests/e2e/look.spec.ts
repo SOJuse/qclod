@@ -1,13 +1,17 @@
 import { test, expect, type Page } from '@playwright/test'
 import { expectFocusRing, launchQclod } from './helpers/launch'
 import { shot } from './helpers/shot'
+import { onlyOn, skipOnCi } from './helpers/platform'
+import { tokenRgb, tokenValue } from './helpers/tokens'
+
+const ACCENT = tokenRgb('--accent')
 
 test('окно и страница непрозрачные, нигде нет размытия', async () => {
   const { app, win } = await launchQclod()
   try {
     const bg = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor())
-    expect(bg.toLowerCase()).toBe('#0f0f11')
-    expect(await win.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(15, 15, 17)')
+    expect(bg.toLowerCase()).toBe(tokenValue('--bg'))
+    expect(await win.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(tokenRgb('--bg'))
     const blurred = await win.evaluate(
       () => [...document.querySelectorAll('*')].filter((el) => getComputedStyle(el).backdropFilter !== 'none').length
     )
@@ -249,8 +253,8 @@ test('в палитре выбранная строка — заливка на�
       const s = getComputedStyle(el)
       return { bg: s.backgroundColor, stripe: s.boxShadow }
     })
-    expect(look.bg).toBe('rgb(38, 38, 45)') // --surface-hover
-    expect(look.stripe).toContain('rgb(90, 139, 255)')
+    expect(look.bg).toBe(tokenRgb('--surface-hover'))
+    expect(look.stripe).toContain(ACCENT)
     expect(look.stripe).toMatch(/inset/)
     expect(look.stripe).toContain('2px 0px 0px 0px')
     await expectFocusRing(win)
@@ -268,7 +272,7 @@ test('у скрепки своё кольцо, рамка поля ввода з
     // the tab opens, so the row starts lit. Moving focus away starts a
     // box-shadow transition (var(--dur), 200 ms) back to none, and until the
     // first animation frame after that, getComputedStyle still returns the full
-    // «rgb(90, 139, 255) 0px 0px 0px 2px». Alone the read lands a few frames
+    // «<accent> 0px 0px 0px 2px». Alone the read lands a few frames
     // in (already rgba(…, 0.4)); in a loaded full run frames come late and it
     // read the start value. So the row is read only once its transition is over.
     const settled = (): Promise<string> =>
@@ -281,15 +285,15 @@ test('у скрепки своё кольцо, рамка поля ввода з
     await win.keyboard.press('Tab')
     await expect(win.locator('[data-testid="composer-clip"]')).toBeFocused()
     await expectFocusRing(win)
-    expect(await settled()).not.toContain('90, 139, 255')
+    expect(await settled()).not.toContain(ACCENT.slice(4, -1))
     // The microphone sits beside the clip, with a ring of its own too.
     await win.keyboard.press('Tab')
     await expect(win.locator('[data-testid="composer-mic"]')).toBeFocused()
     await expectFocusRing(win)
-    expect(await settled()).not.toContain('90, 139, 255')
+    expect(await settled()).not.toContain(ACCENT.slice(4, -1))
     await win.keyboard.press('Tab')
     await expect(win.locator('[data-testid="composer-input"]')).toBeFocused()
-    await expect.poll(rowShadow).toContain('rgb(90, 139, 255)')
+    await expect.poll(rowShadow).toContain(ACCENT)
   } finally {
     await app.close()
   }
@@ -317,6 +321,7 @@ for (const { name, key, level } of [
   { name: '120%', key: 'Control+=', level: 1 }
 ]) {
   test(`при масштабе ${name} кольцо фокуса не пропадает`, async () => {
+    onlyOn('win32', 'тест жмёт Control+- и Control+=, на Mac масштаб — ⌘- и ⌘=; сжечь: ControlOrMeta')
     const { app, win } = await launchQclod()
     try {
       await win.keyboard.press(key)
@@ -360,7 +365,14 @@ test('двойной клик выделяет слово в ленте, выв�
     await win.locator('.tool-card[data-category="command"] [data-testid="tool-head"]').first().click()
     expect(await selected('[data-testid="tool-stdout"]')).not.toBe('')
     expect(await selected('[data-testid="panel-context"] .panel-line span')).not.toBe('')
-    expect(await selected('[data-testid="tab"] .tab-title')).toBe('')
+    // The chat's row is chrome: a double click on it (beside the title) selects no words.
+    expect(await selected('[data-testid="tab"] .tab-status')).toBe('')
+    // 1.1.0: on the title itself it opens the rename field instead; Esc leaves the title as it was.
+    await win.locator('[data-testid="tab"] .tab-title').first().dblclick()
+    await expect(win.locator('[data-testid="tab-rename"]')).toBeFocused()
+    await win.keyboard.press('Escape')
+    await expect(win.locator('[data-testid="tab-rename"]')).toHaveCount(0)
+    await expect(win.locator('[data-testid="tab"] .tab-title').first()).toBeVisible()
   } finally {
     await app.close()
   }
@@ -369,6 +381,7 @@ test('двойной клик выделяет слово в ленте, выв�
 // ---------------------------------------------------------------- icons (Task 8)
 
 test('значки кнопок окна и боковой панели одного размера', async () => {
+  onlyOn('win32', 'свои кнопки окна есть только на Windows; на Mac — системные светофоры')
   const { app, win } = await launchQclod()
   try {
     const sizes = await win
@@ -417,8 +430,8 @@ test('80% и 92% — разные значки уровня в панели и �
 
 // ------------------------------------------------- ribbon, status line, meters (Task 11)
 
-const TEXT_DIM = 'rgb(180, 180, 190)'
-const CRITICAL = 'rgb(255, 99, 105)'
+const TEXT_DIM = tokenRgb('--text-dim')
+const CRITICAL = tokenRgb('--status-critical')
 
 const meterParts = (win: Page) => {
   const meter = win.locator('[data-testid="status-context"]')
@@ -461,6 +474,7 @@ test('индикатор: обычный уровень без статусно�
 })
 
 test('строка статуса в одну строку при открытой панели: значки уровня и Remote Control на месте', async () => {
+  skipOnCi('экран раннера 1024 пикселя, окно по умолчанию (1180) в него не влезает')
   const now = Math.floor(Date.now() / 1000)
   const { app, win } = await launchQclod({
     script: {
@@ -535,24 +549,36 @@ test('лента и подагент на графите; ни одно слов
       const s = getComputedStyle(e)
       return { bg: s.backgroundColor, top: `${s.borderTopWidth} ${s.borderTopColor}`, rule: s.borderLeftWidth }
     })
-    expect(nowLook).toEqual({ bg: 'rgb(22, 22, 26)', top: '1px rgb(38, 38, 45)', rule: '2px' })
+    expect(nowLook).toEqual({ bg: tokenRgb('--surface'), top: `1px ${tokenRgb('--border')}`, rule: '2px' })
     await shot(win, '11-now')
 
     await expect(win.locator('[data-testid="ribbon-agentText"]').last()).toContainText('Готово', { timeout: 15000 })
 
-    // Cards: raised, bordered, a 2px category rule; the chip a tint mixed into the card itself.
+    // A folded card is a line of the journal: no fill, no frame, only the 2px category rule (1.1.0).
     const card = win.locator('.tool-card[data-category="edit"]').first()
-    const look = await card.evaluate((e) => {
-      const s = getComputedStyle(e)
-      return { bg: s.backgroundColor, border: s.borderTopColor, rule: s.borderLeftWidth }
-    })
-    expect(look).toEqual({ bg: 'rgb(29, 29, 34)', border: 'rgb(38, 38, 45)', rule: '2px' })
+    const cardLook = (): Promise<{ bg: string; border: string; rule: string; ruleColour: string }> =>
+      card.evaluate((e) => {
+        const s = getComputedStyle(e)
+        return { bg: s.backgroundColor, border: s.borderTopColor, rule: s.borderLeftWidth, ruleColour: s.borderLeftColor }
+      })
+    const CLEAR = 'rgba(0, 0, 0, 0)'
+    expect(await cardLook()).toEqual({ bg: CLEAR, border: CLEAR, rule: '2px', ruleColour: tokenRgb('--cat-edit') })
     const chip = await card.locator('.tool-chip').evaluate((e) => getComputedStyle(e).backgroundColor)
     // Opaque: mixed into the card's surface. Chromium reports a mix as `color(srgb r g b)`, with `/ a` only when see-through.
     expect(chip).toMatch(/^color\(srgb [\d.]+ [\d.]+ [\d.]+\)$/)
     await card.locator('.tool-head').hover()
-    expect(await card.locator('.tool-head').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(38, 38, 45)')
+    expect(await card.locator('.tool-head').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(tokenRgb('--surface-hover'))
     await shot(win, '11-ribbon')
+    // Opened, it becomes a card: the chat's surface and a hairline frame, the rule still in its category.
+    await card.locator('.tool-head').click()
+    await expect(card).toHaveAttribute('open', '')
+    expect(await cardLook()).toEqual({
+      bg: tokenRgb('--surface'),
+      border: tokenRgb('--border'),
+      rule: '2px',
+      ruleColour: tokenRgb('--cat-edit')
+    })
+    await card.locator('.tool-head').click()
 
     const sub = win.locator('[data-testid="ribbon-subagent"]').first()
     await sub.locator('[data-testid="subagent-head"]').click()

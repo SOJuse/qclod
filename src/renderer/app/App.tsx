@@ -6,7 +6,7 @@ import { MAX_PANES, buildSidebar, chatOrder, nextPanes } from '../chat/sidebarMo
 import { SplitView } from './SplitView'
 import { dropOnPane, type DropPayload, type DropWhere } from './paneOps'
 import { openAndPlace } from './dropSession'
-import { restartChat } from './restartChat'
+import { rereadHistory, restartChat } from './restartChat'
 import { requestReload } from './reloadSession'
 import { fileIndexAsk, fileIndexKept } from './fileIndexPolicy'
 import { SetupTitleBar, TitleBar } from '../components/TitleBar'
@@ -28,7 +28,8 @@ import { HISTORY_TEXT_MIN } from '../palette/historyText'
 import { fold } from '../palette/rank'
 import type { PaletteContext, PaletteRunner, PaletteSection } from '../palette/types'
 import { withLocalCommands } from '../../shared/commandFilter'
-import { projectName } from '../../shared/projects'
+import { projectKey, projectName } from '../../shared/projects'
+import { startersFor } from '../input/starters'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { ServersSheet, type ServersSheetMode } from '../components/servers/ServersSheet'
 import { SshPromptDialog } from '../components/servers/SshPromptDialog'
@@ -71,7 +72,14 @@ export function App(): JSX.Element {
   /** The section the settings open on, when something asked for one («Настройки голоса»). */
   const [settingsSection, setSettingsSection] = useState<string | undefined>(undefined)
   /** этап 7: the templates sheet; initialBody — «Сохранить черновик как шаблон». */
-  const [templatesSheet, setTemplatesSheet] = useState<{ initialBody?: string; notice?: string } | null>(null)
+  const [templatesSheet, setTemplatesSheet] = useState<{
+    initialBody?: string
+    notice?: string
+    /** 1.1.0: the starters only; `newStarter` — the editor on a new one for `project`. */
+    starters?: true
+    newStarter?: true
+    project?: string
+  } | null>(null)
   /** этап 7: «Собрать мои шаблоны». */
   const [harvestOpen, setHarvestOpen] = useState(false)
   /**
@@ -272,6 +280,16 @@ export function App(): JSX.Element {
   }, [tabs, activeTabId])
   const activeOnServer = tabs.some((x) => x.id === activeTabId && x.server !== undefined)
   const templates = useTemplates()
+  // 1.1.0: an empty chat's starters lead the templates of Ctrl+K.
+  const activeChatEmpty = useAppStore((s) => (s.ribbonByTab[s.activeTabId]?.length ?? 0) === 0)
+  const activeProject = useMemo(() => {
+    const t = tabs.find((x) => x.id === activeTabId)
+    return t ? projectKey(t.cwd, t.server?.hostId) : undefined
+  }, [tabs, activeTabId])
+  const paletteStarters = useMemo(
+    () => (activeChatEmpty && activeProject !== undefined ? startersFor(templates, activeProject) : []),
+    [activeChatEmpty, activeProject, templates]
+  )
   const panelByTab = useAppStore((s) => s.panelByTab)
   const layout = useAppStore((s) => s.layout)
   const historyByProject = useAppStore((s) => s.historyByProject)
@@ -281,13 +299,26 @@ export function App(): JSX.Element {
     [tabs, layout.projects, historyByProject, servers]
   )
   const sidebarOpen = !layout.sidebarCollapsed
+  // 1.1.0: the projects a starter can be tied to; a server's folder says which server.
+  const starterProjects = useMemo(
+    () =>
+      sidebar.map((p) => ({
+        key: p.key,
+        name: p.remote ? `${p.name} — ${p.remote.label}` : p.name,
+        path: p.cwd
+      })),
+    [sidebar]
+  )
 
+  // «Прошлые чаты в боковой панели» (off by default): without it nothing is read until the search asks.
+  const sidebarPast = settings?.sidebarPast ?? false
   // A project's past conversations are asked for the first time it is shown open.
   useEffect(() => {
+    if (!sidebarPast) return
     for (const project of sidebar) {
       if (!project.collapsed && project.past === null) loadProjectHistory(project.cwd, false, project.remote?.hostId)
     }
-  }, [sidebar, loadProjectHistory])
+  }, [sidebar, loadProjectHistory, sidebarPast])
 
   const setSettings = useAppStore((s) => s.setSettings)
   const setTabs = useAppStore((s) => s.setTabs)
@@ -369,9 +400,9 @@ export function App(): JSX.Element {
   const toggleProject = useCallback(
     (cwd: string, collapsed: boolean, hostId?: string): void => {
       void window.qclod.setLayout({ projectCollapsed: { cwd, collapsed, ...(hostId ? { hostId } : {}) } })
-      if (!collapsed) loadProjectHistory(cwd, false, hostId)
+      if (!collapsed && sidebarPast) loadProjectHistory(cwd, false, hostId)
     },
-    [loadProjectHistory]
+    [loadProjectHistory, sidebarPast]
   )
 
   /**
@@ -467,11 +498,10 @@ export function App(): JSX.Element {
   const closeChat = useCallback(
     (id: string): void => {
       const cwd = useAppStore.getState().tabs.find((t) => t.id === id)?.cwd
-      void window.qclod.closeTab(id).then(() => {
-        if (cwd) loadProjectHistory(cwd, true)
-      })
+      // Read again only where it is shown or was read already (rereadHistory).
+      void window.qclod.closeTab(id).then(() => rereadHistory(cwd))
     },
-    [loadProjectHistory]
+    []
   )
 
   const clearCloseGuard = useCallback((): void => {
@@ -608,6 +638,8 @@ export function App(): JSX.Element {
         case 'harvestTemplates':
           setTemplatesSheet(null)
           return setHarvestOpen(true)
+        case 'starterPrompts':
+          return setTemplatesSheet({ starters: true })
       }
     },
     [activate, newChat, closeActiveTab, togglePalette, togglePanel, toggleSidebar, toggleSplit, restartSession, newSession, cycleMode]
@@ -669,6 +701,7 @@ export function App(): JSX.Element {
         servers,
         accounts: accountsView.accounts,
         templates,
+        starters: paletteStarters,
         hasDraft,
         ...(localTerminalName !== undefined ? { localTerminal: localTerminalName } : {}),
         ...(activeOnServer ? { serverChat: true } : {}),
@@ -676,7 +709,7 @@ export function App(): JSX.Element {
         onQuery: onPaletteQuery,
         run: paletteRun
       },
-    [palette, sidebar, activeTabId, fileIndexByTab, commandsByTab, servers, templates, hasDraft, localTerminalName, activeOnServer, historyText, onPaletteQuery, paletteRun, accountsView]
+    [palette, sidebar, activeTabId, fileIndexByTab, commandsByTab, servers, templates, paletteStarters, hasDraft, localTerminalName, activeOnServer, historyText, onPaletteQuery, paletteRun, accountsView]
   )
 
   // Window-level shortcuts, by physical key. The handler is registered once and
@@ -710,7 +743,16 @@ export function App(): JSX.Element {
     focusField: focusComposer
   })
   // The Mac menu's «Настройки…» does what the key does.
-  useEffect(() => window.qclod.onAppAction((id) => runRef.current(id)), [])
+  // 1.1.0: «Просмотр» asks for the VPN's settings (strict mode with no tunnel).
+  useEffect(
+    () =>
+      window.qclod.onAppAction((id) => {
+        if (id !== 'vpnSettings') return runRef.current(id)
+        setSettingsSection('vpn')
+        setSettingsOpen(true)
+      }),
+    []
+  )
 
   // The file index backs @-mentions; it is per folder, so it is fetched once
   // per tab rather than on every keystroke.
@@ -859,6 +901,15 @@ export function App(): JSX.Element {
             onToggleProject={toggleProject}
             onForget={(cwd, hostId) => void window.qclod.forgetProject(cwd, hostId)}
             onRetryPast={(cwd, hostId) => loadProjectHistory(cwd, false, hostId)}
+            showPast={sidebarPast}
+            details={settings?.sidebarDetails ?? false}
+            onTogglePast={(show) => void window.qclod.setSettings({ sidebarPast: show }).then(setSettings)}
+            onRenameChat={(id, title) => void window.qclod.updateTab(id, { title })}
+            onRenamePast={(cwd, session, title) =>
+              void window.qclod.renameProjectSession(cwd, session.id, title).then(() => rereadHistory(cwd))
+            }
+            onMoveChat={(id, beforeId) => void window.qclod.moveTab(id, beforeId)}
+            onMoveProject={(key, beforeKey) => void window.qclod.moveProject(key, beforeKey)}
             onOpenVpnSettings={() => {
               setSettingsSection('vpn')
               setSettingsOpen(true)
@@ -887,6 +938,9 @@ export function App(): JSX.Element {
                 onOpenPalette={() => togglePalette()}
                 onOpenServerChecklist={(hostId) => setServersSheet({ kind: 'status', hostId })}
                 onOpenSession={openSession}
+                onOpenStarters={(mode, project) =>
+                  setTemplatesSheet(mode === 'new' ? { starters: true, newStarter: true, project } : { starters: true, project })
+                }
                 panelRequest={panelRequest}
                 ribbonError={ribbonErrors[id] ?? null}
                 onRetryRibbon={() => retryRibbon(id)}
@@ -928,6 +982,12 @@ export function App(): JSX.Element {
         <TemplateManager
           {...(templatesSheet.initialBody === undefined ? {} : { initialBody: templatesSheet.initialBody })}
           {...(templatesSheet.notice === undefined ? {} : { notice: templatesSheet.notice })}
+          {...(templatesSheet.starters ? { initialFilter: 'starters' as const } : {})}
+          {...(templatesSheet.newStarter ? { newStarter: true } : {})}
+          projects={starterProjects}
+          {...((templatesSheet.project ?? activeProject) === undefined
+            ? {}
+            : { currentProject: templatesSheet.project ?? activeProject })}
           onClose={() => setTemplatesSheet(null)}
           onHarvest={() => {
             setTemplatesSheet(null)

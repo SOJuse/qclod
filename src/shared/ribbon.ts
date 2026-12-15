@@ -196,6 +196,16 @@ function counted(usage: { tokens: number; toolCalls: number; durationMs: number 
   }
 }
 
+/**
+ * Why a turn stopped early, for the result subtypes that say so (sdk.d.ts).
+ * error_during_execution is also what the person's own «Стоп» gives: no reason.
+ */
+const STOP_REASON: Record<string, string> = {
+  error_max_turns: 'достигнут предел шагов',
+  error_max_budget_usd: 'достигнут предел расходов',
+  error_max_structured_output_retries: 'ответ не удалось получить в нужном виде'
+}
+
 /** The most a subagent's report keeps: enough to read, not a book. */
 const REPORT_CLIP = 8000
 /** How many of Qclod's own send uuids the builder keeps to tell its replays from the phone's. */
@@ -325,6 +335,8 @@ function imageAttachment(block: Record<string, unknown>): Attachment | null {
 
 export class RibbonBuilder {
   private readonly list: RibbonItem[] = []
+  /** Every item by its id: a long session's deltas must not each scan the whole ribbon. */
+  private readonly byId = new Map<string, RibbonItem>()
   private readonly byToolUseId = new Map<string, string>()
   /**
    * A subagent's agent_id / task_id (one and the same, probe 05b) -> its
@@ -681,7 +693,7 @@ export class RibbonBuilder {
           this.append({
             kind: 'notice',
             id: this.nextId(),
-            text: `${str(message['tool_name'])}: ${str(message['message']) || 'отклонено'}`,
+            text: `${str(message['tool_name']) || 'Инструмент'}: ${str(message['message']) || 'отклонено'}`,
             tone: 'error'
           })
         ]
@@ -711,13 +723,15 @@ export class RibbonBuilder {
     if (turns === 0 && apiMs === 0) return []
     const durationMs = Number(message['duration_ms'] ?? 0) || 0
     const failed = message['is_error'] === true || (str(message['subtype']) !== '' && message['subtype'] !== 'success')
+    const reason = failed ? STOP_REASON[str(message['subtype'])] : undefined
     return [
       this.append({
         kind: 'turnEnd',
         id: this.nextId(),
         at: this.now(),
         ...(durationMs > 0 ? { durationMs } : {}),
-        ...(failed ? { failed: true as const } : {})
+        ...(failed ? { failed: true as const } : {}),
+        ...(reason ? { reason } : {})
       })
     ]
   }
@@ -742,7 +756,9 @@ export class RibbonBuilder {
         this.streamOf.set(scope, id)
       }
       this.blockBoundaryAt.set(scope, this.now())
-      return []
+      // A new message starts its blocks from index 0 again: one of the message
+      // before whose stop was lost must not take this one's text as its own.
+      return this.closeOpenBlocks(parentId ?? null)
     }
     // After a cut, a stream whose message began unseen shows nothing of it: the whole message comes later.
     if (this.needStart && !this.streamOf.has(scope)) return []
@@ -904,6 +920,8 @@ export class RibbonBuilder {
 
         case 'thinking':
           if (alreadyStreamed && !cut) break
+          // Thinking kept from view (a signature and no text) is no row: «Думал» over nothing.
+          if (!str(block['thinking']).trim()) break
           if (cut && fillCut('thinking', nested(str(block['thinking'])))) break
           changes.push(
             this.append({
@@ -1171,7 +1189,8 @@ export class RibbonBuilder {
       // tool_use_result sits on the message, beside the blocks: the tool's own
       // structured output, which for Task carries the run totals.
       for (const block of results) changes.push(...this.onToolResult(block, message['tool_use_result']))
-      return changes
+      // A notice riding in the same message closed its card above: the window is told too.
+      return [...noticed, ...changes]
     }
 
     if (message['isSynthetic'] === true || fromAgent) return noticed
@@ -1235,7 +1254,8 @@ export class RibbonBuilder {
         ...call,
         ...(item.parentId ? { parentId: item.parentId } : {})
       }
-      this.list[this.list.indexOf(item)] = replacement
+      this.list[this.list.lastIndexOf(item)] = replacement
+      this.byId.set(replacement.id, replacement)
       // The patch carries what makes it a tool error whole, not just the kind.
       return [this.update(item.id, { kind: 'toolError', name, target, error: text, ...call })]
     }
@@ -1617,7 +1637,7 @@ export class RibbonBuilder {
   }
 
   private find(id: string): RibbonItem | undefined {
-    return this.list.find((item) => item.id === id)
+    return this.byId.get(id)
   }
 
   private nextId(): string {
@@ -1626,6 +1646,7 @@ export class RibbonBuilder {
 
   private append(item: RibbonItem): RibbonChange {
     this.list.push(item)
+    this.byId.set(item.id, item)
     return { kind: 'append', item }
   }
 

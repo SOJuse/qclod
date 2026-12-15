@@ -146,7 +146,7 @@ describe('nowActivity', () => {
   })
 
   test.each([
-    ['Glob', { pattern: '**/*.ts' }, 'read', 'Ищет файлы', '**/*.ts'],
+    ['Glob', { pattern: '**/*.ts' }, 'search', 'Ищет файлы', '**/*.ts'],
     ['WebSearch', { query: 'vitest each' }, 'search', 'Ищет в сети', '"vitest each"'],
     ['WebFetch', { url: 'https://example.com/docs?a=1' }, 'search', 'Открывает', 'example.com'],
     ['Edit', { file_path: 'C:/p/a.ts' }, 'edit', 'Правит', 'a.ts'],

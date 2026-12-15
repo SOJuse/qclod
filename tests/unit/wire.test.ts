@@ -120,6 +120,21 @@ describe('installIpcWire', () => {
     expect(log.mock.calls.filter((c) => String(c[0].message).includes('terminal:data'))).toHaveLength(1)
   })
 
+  test('обработчик вызывается микрозадачей, а не в стеке, из которого его зовёт Electron', async () => {
+    const handlers = new Map<string, (...a: unknown[]) => unknown>()
+    const ipcMain = { handle: (ch: string, fn: (...a: unknown[]) => unknown) => void handlers.set(ch, fn) }
+    installIpcWire({ ipcMain, app: { on: () => undefined }, log: vi.fn() })
+    const order: string[] = []
+    ipcMain.handle('agent:send', (_e: unknown, text: unknown) => {
+      order.push(`обработчик: ${String(text)}`)
+      return true
+    })
+    const answer = handlers.get('agent:send')!({}, 'привет')
+    order.push('стек вызова кончился')
+    expect(await answer).toBe(true)
+    expect(order).toEqual(['стек вызова кончился', 'обработчик: привет'])
+  })
+
   test('a huge payload is noted with its size', () => {
     const log = vi.fn()
     wireFor('ribbon:changed', { text: 'x'.repeat(LARGE_PAYLOAD_BYTES + 10) }, log, new Set())

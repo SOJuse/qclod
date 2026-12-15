@@ -1,26 +1,26 @@
-/* Qclod design tokens — graphite, dark only (spec 6). Tokens are roles. */
+/* Qclod design tokens — matte graphite-black with a drop of violet, dark only. Tokens are roles. */
 
 :root {
   color-scheme: dark;
 
-  /* Graphite surfaces: opaque steps of grey, told apart by tone, not by shadow. */
-  --bg: #0f0f11;
-  --surface: #16161a;
-  --surface-raised: #1d1d22;
-  --surface-hover: #26262d;
+  /* Matte surfaces: opaque steps of near-black, a touch of violet in the grey, told apart by tone, not by shadow. */
+  --bg: #0a090d;
+  --surface: #100f14;
+  --surface-raised: #16151b;
+  --surface-hover: #1f1d26;
 
-  --border: #26262d;
-  --border-strong: #34343d;
+  --border: #22202a;
+  --border-strong: #322f3d;
   --border-accent: color-mix(in srgb, var(--accent) 55%, var(--border));
 
-  --text: #ececf1;
+  --text: #e4e2ea;
   /* Engineering readout: secondary text one step brighter, so a quiet control still reads on grey. */
-  --text-dim: #b4b4be;
-  --text-faint: #9a9aa6;
+  --text-dim: #a5a1b2;
+  --text-faint: #8b8799;
 
-  --accent: #5a8bff;
+  --accent: #9d8cff;
   /* Text on a solid accent fill: the primary button. */
-  --on-accent: #0b0d14;
+  --on-accent: #0c0a17;
 
   /* Focus is the one loud thing: the accent ring that makes the keyboard visible. */
   --focus-ring-width: 2px;
@@ -32,7 +32,7 @@
 
   /* QR code: a scanner needs dark modules on a light field, so the sheet stays light in the dark UI. */
   --qr-paper: #f4f5fa;
-  --qr-ink: #0b0e1f;
+  --qr-ink: #0a090d;
 
   /* Radii by hierarchy: a path in text, a chip, a control, a sheet. */
   /* Tight corners: an instrument, not a toy. */
@@ -64,12 +64,12 @@
   --dur: 200ms;
 
   /* Action categories. Colour marks the icon and the left rule only, never text. */
-  --cat-read: #9b9ba6;
+  --cat-read: #9a96a8;
   --cat-search: #40c3dd;
   --cat-edit: #6cc35b;
   --cat-command: #e6a03c;
-  /* Light lavender: kept away from the blue accent (= plan) by lightness. */
-  --cat-agent: #d4aaff;
+  /* Pale lavender, close to white: kept away from the violet accent (= plan) by lightness. */
+  --cat-agent: #e4d9ff;
   --cat-mcp: #f2689a;
   --cat-plan: var(--accent);
   --cat-other: var(--text-faint);
@@ -79,7 +79,7 @@
   --status-warn: #f5c04a;
   --status-critical: #ff6369;
   /* Light enough that the empty part reads as a bar; every fill keeps 3:1 against it. */
-  --meter-track: #3a3a44;
+  --meter-track: #35323f;
 
   /* Code highlight: the one exception to text tokens. */
   --syn-keyword: #c9a6ff;
@@ -90,12 +90,12 @@
   --syn-punct: var(--text-dim);
 
   /* Context breakdown bar (categorical palette, dark steps). */
-  --seg-1: #3987e5;
+  --seg-1: #8f7cf0;
   --seg-2: #d95926;
   --seg-3: #199e70;
   --seg-4: #c98500;
   --seg-5: #d55181;
-  --seg-6: #9085e9;
+  --seg-6: #3987e5;
   --seg-free: var(--meter-track);
   --seg-buffer: repeating-linear-gradient(135deg, var(--meter-track) 0 3px, transparent 3px 6px);
 

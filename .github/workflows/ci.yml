@@ -1,12 +1,22 @@
 name: ci
-# Every push to main and every pull request: typecheck and the unit tests on
-# both desktop platforms Qclod ships for, so a change written on a Mac is
-# checked on Windows before it is merged (and the other way round). The full
-# builds and installers stay in release.yml (tags, release/**, ci/**).
+# Every push to main and every pull request: typecheck, the unit tests, the
+# window suite and the pixel baselines on both desktop platforms Qclod ships
+# for, so a change written on Windows is checked on a Mac before it is merged
+# (and the other way round). All of it gates the merge. The full builds and
+# installers stay in release.yml (tags, release/**, ci/**).
+# How to work with it: docs/DEVELOPMENT.md.
 on:
   push:
     branches: [main]
   pull_request:
+  # By hand (Actions → ci → Run workflow, on a branch): with update_snapshots
+  # both runners redraw the pixel baselines and they are committed to the branch.
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: 'Перерисовать картинки-эталоны на обоих раннерах и закоммитить их в эту ветку'
+        type: boolean
+        default: false
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -39,14 +49,27 @@ jobs:
       - run: npm run typecheck
       - run: npx vitest run
   # The window itself, against the fake SDK: the e2e build on the runner, the
-  # suite headless. Screenshots and traces of a failure are kept for a week.
+  # suite headless, then the pixel baselines. Blocking on both systems. A test
+  # that cannot run on one of them says so itself (tests/e2e/helpers/platform.ts;
+  # the list is in docs/DEVELOPMENT.md) — the job is not softened for it.
+  #
+  # The way out, while the Mac run is still new: the repository variable
+  # E2E_MAC_BLOCKING=false (Settings → Secrets and variables → Actions →
+  # Variables) makes the Mac's window steps informational again. Unset, or any
+  # other value: blocking. Windows has no such switch.
   e2e:
     needs: check
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+            platform: darwin
+          - os: windows-latest
+            platform: win32
     runs-on: ${{ matrix.os }}
+    env:
+      UPDATE_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.update_snapshots }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -68,15 +91,104 @@ jobs:
           printf '#!/bin/sh\necho "2.0.0 (Claude Code)"\n' > "$RUNNER_TEMP/fake-claude/claude"
           chmod +x "$RUNNER_TEMP/fake-claude/claude"
           echo "$RUNNER_TEMP/fake-claude" >> "$GITHUB_PATH"
-      # Informational for now: the whole window suite had never run on a clean
-      # runner before this job; make it blocking once both platforms are green.
-      - run: npm run test:e2e
-        continue-on-error: true
+      - run: npm run build:e2e
+      # The suite. A failed test is tried once more, and that try leaves a
+      # trace and a screenshot (playwright.config.ts, helpers/launch.ts).
+      # Not run when the workflow was started only to redraw the baselines.
+      - name: e2e
+        if: env.UPDATE_SNAPSHOTS != 'true'
+        continue-on-error: ${{ matrix.platform == 'darwin' && vars.E2E_MAC_BLOCKING == 'false' }}
+        run: npx playwright test --project=e2e
+      # The pixel baselines (tests/e2e/visual.spec.ts), one set at a time: a set
+      # that has no folder yet — or every set, when asked — is drawn instead of
+      # compared, so the job does not fail for the lack of them; a set that has
+      # one is compared and fails the job on a difference.
+      - name: visual
+        if: ${{ !cancelled() }}
+        continue-on-error: ${{ matrix.platform == 'darwin' && vars.E2E_MAC_BLOCKING == 'false' }}
+        shell: bash
+        run: |
+          status=0
+          sets="visual:${{ matrix.platform }}"
+          if [ "${{ matrix.platform }}" != "darwin" ]; then sets="$sets visual-mac-look:${{ matrix.platform }}-as-darwin"; fi
+          for set in $sets; do
+            project="${set%%:*}"
+            dir="tests/e2e/__screenshots__/${set##*:}"
+            if [ "$UPDATE_SNAPSHOTS" = "true" ] || [ ! -d "$dir" ]; then
+              echo "::notice title=visual::$dir: эталоны рисуются заново (их нет или так попросили); забрать можно артефактом visual-baselines-${{ matrix.os }}"
+              rm -rf "$dir"
+              npx playwright test "--project=$project" --update-snapshots || status=1
+            else
+              npx playwright test "--project=$project" || status=1
+            fi
+          done
+          # This runner's sets only (the checkout has the other system's too), each under its name.
+          out="$RUNNER_TEMP/visual-baselines"
+          mkdir -p "$out"
+          for set in $sets; do
+            name="${set##*:}"
+            if [ -d "tests/e2e/__screenshots__/$name" ]; then cp -R "tests/e2e/__screenshots__/$name" "$out/$name"; fi
+          done
+          exit $status
+      # The baselines as this runner has them now: freshly drawn or the committed
+      # ones. `npm run mac:shots` brings the Mac's to a Windows machine.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines-${{ matrix.os }}
+          path: ${{ runner.temp }}/visual-baselines/
+          retention-days: 14
+          if-no-files-found: ignore
+      # Shots, and for every failed test: the trace and last screenshot of its
+      # second try, and the actual and diff images of a baseline that differs.
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-${{ matrix.os }}
           path: tests/.artifacts/
+          # .artifacts starts with a dot: upload-artifact skips such paths unless told.
           include-hidden-files: true
           retention-days: 7
           if-no-files-found: ignore
+  # Only by hand with update_snapshots: what both runners drew goes into the
+  # branch the workflow was started on. The owner has no Mac, so the Mac's
+  # baselines can only come from here; Windows' come from here too, so that
+  # both are a runner's and CI compares like with like. The one job with a
+  # token that can write. A push made with that token starts no workflow.
+  baselines:
+    needs: e2e
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.update_snapshots }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: visual-baselines-*
+          path: ${{ runner.temp }}/baselines
+          merge-multiple: true
+      - name: commit the baselines
+        shell: bash
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          from="${{ runner.temp }}/baselines"
+          to="tests/e2e/__screenshots__"
+          mkdir -p "$to"
+          # Each set whole: a screen that is gone loses its baseline too.
+          for set in "$from"/*/; do
+            [ -d "$set" ] || continue
+            name="$(basename "$set")"
+            rm -rf "$to/$name"
+            cp -R "$set" "$to/$name"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A "$to"
+          if git diff --cached --quiet; then
+            echo "::notice title=visual::эталоны не изменились"
+            exit 0
+          fi
+          git commit -m "test: картинки-эталоны с раннеров CI"
+          git push origin "HEAD:$BRANCH"

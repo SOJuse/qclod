@@ -1,13 +1,14 @@
 import { CopyButton } from '../components/CopyButton'
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, memo, useContext, useEffect, useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
 import type { FileSource, ResolvedPath } from '../../shared/types'
 import { pathTexts } from '../paths/linkify'
 import { LinkedText, PathLink } from '../paths/PathLink'
 import { useResolvedPaths } from '../paths/useResolvedPaths'
-import { parseMarkdown, type Block, type ListItem, type Span } from './parse'
+import { parseMarkdown, type Align, type Block, type ListItem, type Span } from './parse'
 import { highlight } from './highlight'
 import { docPath, linkTarget } from './docLinks'
+import { LinkMenu } from './LinkMenu'
 import './Markdown.css'
 
 /**
@@ -51,7 +52,7 @@ function candidateTexts(blocks: Block[], doc?: MarkdownDoc): string[] {
       } else if (span.kind === 'link' || span.kind === 'image') {
         const key = addressKey(span.kind === 'link' ? span.href : span.src, doc)
         if (key !== null && (span.kind === 'link' || doc)) out.add(key)
-      } else spans(span.spans)
+      } else if (span.kind !== 'break') spans(span.spans)
     }
   }
   const walk = (list: Block[]): void => {
@@ -104,7 +105,8 @@ export function Markdown({
   /** A markdown file in the viewer: addresses are read from where it lies. */
   doc?: MarkdownDoc
 }): JSX.Element {
-  const blocks = useMemo(() => parseMarkdown(text), [text])
+  // While it streams, a marker left open at the very end is read as closed (parse.ts).
+  const blocks = useMemo(() => parseMarkdown(text, { streaming }), [text, streaming])
   const raws = useMemo(() => (tabId && !streaming ? candidateTexts(blocks, doc) : []), [blocks, tabId, streaming, doc])
   const resolved = useResolvedPaths(tabId ?? '', raws)
   const paths = useMemo(() => (tabId ? { tabId, resolved, ...(doc ? { doc } : {}) } : null), [tabId, resolved, doc])
@@ -122,22 +124,33 @@ export function Markdown({
  */
 function MdLink({ href, spans }: { href: string; spans: Span[] }): JSX.Element {
   const paths = useContext(Paths)
+  // 1.1.0: a web link's own menu (right click): where to open this one, or its address.
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const target = linkTarget(href)
   // The label belongs to the address: no file link nested inside it.
   const label = <Paths.Provider value={null}>{spans.map(renderSpan)}</Paths.Provider>
   if (target.kind === 'web') {
+    const web = safeHref(target.url)
     return (
-      <a
-        className="md-link"
-        href={safeHref(target.url)}
-        onClick={(e) => {
-          // The window is the app; a link belongs in the browser.
-          e.preventDefault()
-          void window.qclod.openExternal(target.url)
-        }}
-      >
-        {label}
-      </a>
+      <>
+        <a
+          className="md-link"
+          href={web}
+          onClick={(e) => {
+            // The window is the app; a link belongs in the browser or in «Просмотр» (the setting says which).
+            e.preventDefault()
+            void window.qclod.openExternal(target.url)
+          }}
+          onContextMenu={(e) => {
+            if (!web) return
+            e.preventDefault()
+            setMenu({ x: e.clientX, y: e.clientY })
+          }}
+        >
+          {label}
+        </a>
+        {menu && web && <LinkMenu url={web} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      </>
     )
   }
   const key = paths ? addressKey(href, paths.doc) : null
@@ -208,7 +221,16 @@ function Linked({ text, code = false }: { text: string; code?: boolean }): JSX.E
 function renderBlock(block: Block, index: number): JSX.Element {
   switch (block.kind) {
     case 'heading': {
-      const Tag = (`h${Math.min(6, block.level + 1)}`) as 'h2'
+      // One level down: the window's own title is the h1. «######» has no tag
+      // left below h6, so it is a heading by its role, one level deeper still.
+      if (block.level >= 6) {
+        return (
+          <div key={index} role="heading" aria-level={7} className="md-h md-h6">
+            {block.spans.map(renderSpan)}
+          </div>
+        )
+      }
+      const Tag = `h${block.level + 1}` as 'h2'
       return (
         <Tag key={index} className={`md-h md-h${block.level}`}>
           {block.spans.map(renderSpan)}
@@ -247,7 +269,9 @@ function renderBlock(block: Block, index: number): JSX.Element {
             <thead>
               <tr>
                 {block.head.map((cell, at) => (
-                  <th key={at}>{cell.map(renderSpan)}</th>
+                  <th key={at} className={alignClass(block.align[at])}>
+                    {cell.map(renderSpan)}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -255,7 +279,9 @@ function renderBlock(block: Block, index: number): JSX.Element {
               {block.rows.map((row, rowAt) => (
                 <tr key={rowAt}>
                   {row.map((cell, at) => (
-                    <td key={at}>{cell.map(renderSpan)}</td>
+                    <td key={at} className={alignClass(block.align[at])}>
+                      {cell.map(renderSpan)}
+                    </td>
                   ))}
                 </tr>
               ))}
@@ -273,16 +299,31 @@ function renderBlock(block: Block, index: number): JSX.Element {
   }
 }
 
+/** A column's alignment as its divider row set it (`:--`, `:-:`, `--:`); none — the table's own. */
+function alignClass(align: Align | undefined): string | undefined {
+  return align ? `is-${align}` : undefined
+}
+
 function renderItem(item: ListItem, index: number): JSX.Element {
+  if (item.checked === undefined) {
+    return (
+      <li key={index}>
+        {item.spans.map(renderSpan)}
+        {item.children.map(renderBlock)}
+      </li>
+    )
+  }
+  // The box and the item's content side by side: what lies under the item
+  // (a nested list, a second paragraph) stays under its text, not beside it.
   return (
-    <li key={index} className={item.checked === undefined ? undefined : 'md-task'}>
-      {item.checked !== undefined && (
-        <span className={`md-check${item.checked ? ' is-done' : ''}`} aria-hidden>
-          {item.checked && <Check size={11} strokeWidth={3} />}
-        </span>
-      )}
-      {item.spans.map(renderSpan)}
-      {item.children.map(renderBlock)}
+    <li key={index} className="md-task">
+      <span className={`md-check${item.checked ? ' is-done' : ''}`} aria-hidden>
+        {item.checked && <Check size={11} strokeWidth={3} />}
+      </span>
+      <div className="md-task-body">
+        {item.spans.map(renderSpan)}
+        {item.children.map(renderBlock)}
+      </div>
     </li>
   )
 }
@@ -305,6 +346,8 @@ function renderSpan(span: Span, index: number): JSX.Element {
       return <MdLink key={index} href={span.href} spans={span.spans} />
     case 'image':
       return <MdImage key={index} src={span.src} alt={span.alt} />
+    case 'break':
+      return <br key={index} />
     default:
       return (
         <span key={index}>
@@ -319,7 +362,8 @@ function safeHref(href: string): string | undefined {
   return /^https?:\/\//i.test(href) ? href : undefined
 }
 
-function CodeBlock({ language, code }: { language: string; code: string }): JSX.Element {
+/** Memoised: a block already written is not drawn again for every word that streams in after it. */
+const CodeBlock = memo(function CodeBlock({ language, code }: { language: string; code: string }): JSX.Element {
   const lines = useMemo(() => highlight(code, language), [code, language])
 
   return (
@@ -344,4 +388,4 @@ function CodeBlock({ language, code }: { language: string; code: string }): JSX.
       </pre>
     </div>
   )
-}
+})

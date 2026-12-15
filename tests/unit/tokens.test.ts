@@ -54,10 +54,10 @@ const TEXTISH = ['--text', '--text-dim', '--text-faint', '--accent',
   '--status-ok', '--status-warn', '--status-critical']
 
 test('поверхности — непрозрачные ступени из спеки', () => {
-  expect(resolveColor(t, '--bg')).toBe('#0f0f11')
-  expect(resolveColor(t, '--surface')).toBe('#16161a')
-  expect(resolveColor(t, '--surface-raised')).toBe('#1d1d22')
-  expect(resolveColor(t, '--surface-hover')).toBe('#26262d')
+  expect(resolveColor(t, '--bg')).toBe('#0a090d')
+  expect(resolveColor(t, '--surface')).toBe('#100f14')
+  expect(resolveColor(t, '--surface-raised')).toBe('#16151b')
+  expect(resolveColor(t, '--surface-hover')).toBe('#1f1d26')
 })
 
 test.each(TEXTISH.flatMap((fg) => SURFACES.map((bg) => [fg, bg])))('%s на %s — не меньше 4.5:1', (fg, bg) => {

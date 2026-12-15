@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pasteImage, screenshotPng } from './helpers/clipboard'
+import { skipOnCi } from './helpers/platform'
 
 type ShellEntry = { action: string; path: string }
 
@@ -64,6 +65,7 @@ test('Ctrl+V скриншота — миниатюра в поле, крести
 })
 
 test('картинка уходит агенту настоящим вложением и видна в пузыре', async () => {
+  skipOnCi('временная папка раннера имеет два имени (RUNNER~1 / runneradmin, /var / /private/var), тест сравнивает пути буквально')
   const { app, profile, win } = await launch({ steps: [], nextTurn: [{ kind: 'reportInput' }] })
   try {
     await copyScreenshot(app, 64, 48)

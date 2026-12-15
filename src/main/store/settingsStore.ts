@@ -24,6 +24,11 @@ export const DEFAULT_SETTINGS: AppSettings = Object.freeze({
   openAtLogin: true,
   // Claude in Chrome, as the terminal has it once set up (phone-chrome).
   chrome: true,
+  // The sidebar is projects and their open chats; the past ones and the small labels are asked for.
+  sidebarPast: false,
+  sidebarDetails: false,
+  // 1.1.0: Claude's own links open in Qclod (through the VPN), the rest in the browser.
+  openLinks: 'claude' as const,
   // Stage 5: replacements null = the standard dictionary (decision 10).
   voice: { model: 'gigaam-v3' as const, replacements: null },
   // A new tab accepts edits without asking: the permission card for every

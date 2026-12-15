@@ -13,7 +13,7 @@ export const templatesProvider: PaletteProvider = {
     const templates = ctx.templates ?? []
     if (query === '' && !alone) return []
     const bodies = new Map(templates.map((t) => [t.id, t.body]))
-    return templateHits(templates, query).map(
+    return templateHits(templates, query, undefined, ctx.starters).map(
       (hit): PaletteItem => ({
         key: `template:${hit.id}`,
         section: 'templates',

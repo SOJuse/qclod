@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp } from 'lucide-react'
-import type { AccountLoginProgress, AccountView } from '../../../shared/accounts'
+import { ACCOUNT_TEXTS, type AccountLoginProgress, type AccountView } from '../../../shared/accounts'
 import type { LimitWindow } from '../../../shared/types'
 import { untilReset } from '../../../shared/format'
 import { accountActions, accountLine, useAccounts } from '../../accounts/useAccounts'
@@ -86,6 +86,11 @@ function AccountCard({
       {(limited || limits) && (
         <p className="field-hint" data-testid="account-limits">
           {[limited, limits].filter(Boolean).join(' · ')}
+        </p>
+      )}
+      {account.problem && (
+        <p className="server-error" data-testid="account-problem">
+          {ACCOUNT_TEXTS.problem(account.problem)}
         </p>
       )}
       {error && (

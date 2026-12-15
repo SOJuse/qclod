@@ -18,7 +18,9 @@ export function cleanTitle(text: string): string {
  * empty message (attachments alone) or a slash command.
  */
 export function titleFromMessage(text: string): string | null {
+  // A title needs the message's beginning only: a pasted megabyte is not combed through for it.
   const line = text
+    .slice(0, 4000)
     .split(/\r?\n/)
     .map((l) => cleanTitle(l))
     .find((l) => l !== '')

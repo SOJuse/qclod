@@ -322,7 +322,9 @@ const BUBBLE = '[data-testid="ribbon-user"] .row-user-text'
  * stretch of the page's thread is longer. (The test's own side adds the CDP
  * hops — a 400 KB string each way — and is logged, not bounded.)
  */
-const LONG_TEXT_MS = 1000
+// A shared CI runner lays the same text out two to three times slower than a desk machine, and
+// not evenly from run to run (771 ms and 1443 ms for the same step on the same code path).
+const LONG_TEXT_MS = process.env.CI ? 2500 : 1000
 
 test('длинный русский абзац 200 000 символов без переносов не вешает окно', async () => {
   test.setTimeout(240_000)

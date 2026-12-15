@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { launchQclod } from './helpers/launch'
 import { asMac } from './helpers/macBar'
+import { skipOnCi } from './helpers/platform'
 import { GALLERY_SCRIPT } from '../fixtures/gallery.mjs'
 
 /**
@@ -224,6 +225,8 @@ test('боковая панель с несколькими проектами @
 for (const id of SETTINGS) {
   test(`настройки: ${id} @mac-look`, async () => {
     test.skip(id === 'voice' && shown() !== 'win32', 'раздел «Голос» есть только на Windows (G11)')
+    // The section draws what this machine has: its video card, its downloaded models.
+    if (id === 'voice') skipOnCi('раздел «Голос» показывает железо машины — эталон сверяется только локально')
     const { app, win } = await open()
     try {
       await win.locator('[data-testid="open-settings"]').click()
@@ -371,6 +374,8 @@ test('панель терминала открыта', async () => {
 })
 
 test('экран установки @mac-look', async () => {
+  // The screen lists what the machine has to install Claude Code with (winget, npm): the runner's differs.
+  skipOnCi('экран установки показывает, что есть на машине, — эталон сверяется только локально')
   // An agent path that names a file that is not there: a machine without Claude Code.
   const profile = realpathSync.native(mkdtempSync(join(tmpdir(), 'qclod-visual-')))
   made.push(profile)

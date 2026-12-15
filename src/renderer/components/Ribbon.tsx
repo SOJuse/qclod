@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode, WheelEvent } from 'react'
 import { ArrowDown } from 'lucide-react'
+import { StickyOpenProvider } from '../chat/stickyOpen'
 import type { RibbonItem as Item } from '../../shared/types'
 import type { CardAnswers } from '../chat/cardAnswers'
 import { childrenByParent } from '../chat/children'
@@ -47,6 +48,8 @@ export function Ribbon({
 }: Props): JSX.Element {
   const viewport = useRef<HTMLDivElement | null>(null)
   const heights = useRef(new Map<string, number>())
+  /** Which foldable rows are open: kept here, so a row drawn again is as the person left it. */
+  const openRows = useRef(new Map<string, boolean>())
   const [, forceRender] = useState(0)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(600)
@@ -239,7 +242,16 @@ export function Ribbon({
     const el = viewport.current
     if (!el) return
     if (follow.current) {
-      if (el.scrollHeight - el.clientHeight - el.scrollTop >= 1) place(el, el.scrollHeight)
+      const gap = el.scrollHeight - el.clientHeight - el.scrollTop
+      // The view is above where Qclod last saw it, and not at the bottom: someone
+      // moved it up and the scroll event that says so has not come yet. A render
+      // in between (a row just measured) must not carry the view back down.
+      if (gap >= 4 && el.scrollTop < lastTop.current - 1) {
+        setFollow(false)
+        takeAnchor(el)
+        return
+      }
+      if (gap >= 1) place(el, el.scrollHeight)
       return
     }
     const a = anchor.current
@@ -260,6 +272,7 @@ export function Ribbon({
   const fresh = following ? 0 : Math.max(0, topLevel.length - seen.current)
 
   return (
+    <StickyOpenProvider value={openRows.current}>
     <div className="ribbon-wrap">
       <div
         className="ribbon"
@@ -302,5 +315,6 @@ export function Ribbon({
       )}
       {rows.length === 0 && whenEmpty}
     </div>
+    </StickyOpenProvider>
   )
 }

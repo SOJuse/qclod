@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useStickyOpen } from '../chat/stickyOpen'
 import { ChevronRight } from 'lucide-react'
 import type { RowModel } from '../chat/groupRows'
 import { groupLabel } from '../chat/groupRows'
@@ -20,7 +20,7 @@ export function ToolGroup({
   cwd: string
   tabId: string
 }): JSX.Element {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useStickyOpen(group.id, false)
   return (
     <div className="tool-group" data-testid="tool-group" data-category={group.category}>
       <button
@@ -28,7 +28,7 @@ export function ToolGroup({
         className="tool-group-toggle"
         data-testid="tool-group-toggle"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
       >
         <ChevronRight size={14} className="tool-group-chevron" aria-hidden="true" />
         <CategoryIcon category={group.category} />

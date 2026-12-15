@@ -3,6 +3,8 @@
   display: flex;
   align-items: stretch;
   height: var(--titlebar-height);
+  /* Never squeezed by what is below it. */
+  flex: 0 0 auto;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   /* The bar itself drags the window; interactive parts opt out below. */

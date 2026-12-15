@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { useStickyOpen } from '../chat/stickyOpen'
 import { CircleAlert, LoaderCircle } from 'lucide-react'
 import { toolCategory } from '../../shared/toolCategory'
 import { toolTitle } from '../../shared/toolTitle'
@@ -64,12 +65,15 @@ export function ToolCard({
   const running = item.kind === 'tool' && item.state === 'running'
   const category = toolCategory(item.name)
   const view = useMemo(() => toolView(item), [item])
-  const [open, setOpen] = useState(failed)
+  const [open, setOpen] = useStickyOpen(`tool:${item.id}`, failed)
 
-  // A call can fail after its card is on screen; the error opens it then.
+  // A call can fail after its card is on screen; the error opens it then. Only then:
+  // a failed card the person shut stays shut when it comes back into view.
+  const wasFailed = useRef(failed)
   useEffect(() => {
-    if (failed) setOpen(true)
-  }, [failed])
+    if (failed && !wasFailed.current) setOpen(true)
+    wasFailed.current = failed
+  }, [failed, setOpen])
 
   const outcome = cardOutcome(item, view)
   const arg = mainArg(item, view)

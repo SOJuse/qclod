@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { tokenRgb } from './tokens'
 
 const REPO_ROOT = resolve(__dirname, '../../..')
 const FAKE_SDK = resolve(REPO_ROOT, 'tests/fixtures/fake-sdk/index.mjs')
@@ -128,8 +129,8 @@ export async function launchQclod(
   }
 }
 
-/** The accent the focus ring is drawn in (--accent, #5a8bff). */
-const ACCENT_RGB = 'rgb(90, 139, 255)'
+/** The accent the focus ring is drawn in (--accent). */
+const ACCENT_RGB = tokenRgb('--accent')
 
 /**
  * The focused element shows the ring: either its own outline (not `none`, at

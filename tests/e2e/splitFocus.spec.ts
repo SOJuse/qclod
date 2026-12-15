@@ -2,9 +2,10 @@ import { test, expect, _electron as electron, type Locator } from '@playwright/t
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { tokenRgb } from './helpers/tokens'
 
-/** The accent (--accent, #5a8bff) as computed styles write it. */
-const ACCENT_RGB = 'rgb(90, 139, 255)'
+/** The accent (--accent) as computed styles write it. */
+const ACCENT_RGB = tokenRgb('--accent')
 
 /** The frame E9 draws over the active pane: its ::after box-shadow. */
 const frameOf = (pane: Locator): Promise<string> =>
@@ -32,7 +33,8 @@ test('клик по правой панели делает её активной
     const rightTab = await right.getAttribute('data-tab')
 
     // Its header is part of the pane: a press there makes it active too, in place.
-    await left.locator('[data-testid="chat-header"]').click()
+    // The status word: a place in the header that is no button, however narrow the header.
+    await left.locator('[data-testid="chat-header"] [data-testid="chat-header-status"]').click()
     await expect(left).toHaveClass(/is-focused/)
     await expect(frames.first()).toHaveClass(/is-active/)
     expect(await frameOf(frames.first())).toContain(ACCENT_RGB)

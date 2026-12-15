@@ -78,6 +78,17 @@ describe('строка ленты', () => {
     expect(live).toBe(0)
   })
 
+  test('весть наблюдателя о строке, которой уже нет в окне, — не её высота', () => {
+    const onMeasure = vi.fn()
+    draw({ kind: 'notice', id: 'r1', text: 'раз', tone: 'info' }, onMeasure)
+    expect(onMeasure).toHaveBeenCalledTimes(1)
+    // The browser reports the removed row's box (0×0) before the effect's cleanup has run.
+    const late = [...fire]
+    act(() => root.render(null))
+    late.forEach((f) => f())
+    expect(onMeasure).toHaveBeenCalledTimes(1)
+  })
+
   test('другая строка на том же месте — свой наблюдатель и своя мерка', () => {
     const onMeasure = vi.fn()
     draw({ kind: 'notice', id: 'r1', text: 'раз', tone: 'info' }, onMeasure)

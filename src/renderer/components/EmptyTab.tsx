@@ -119,10 +119,22 @@ function Starters({
       <section className="starters is-empty" data-testid="starters" aria-label="Стартовые промты">
         <p className="starters-pitch">Стартовые промты: свои заготовки для начала чата — одной кнопкой.</p>
         <div className="starters-actions">
-          <button type="button" className="btn btn-sm" data-testid="starter-new" onClick={() => actions.manage('new')}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            data-testid="starter-new"
+            title="Создать стартовый промт для этого проекта"
+            onClick={() => actions.manage('new')}
+          >
             Создать
           </button>
-          <button type="button" className="btn btn-sm btn-ghost" data-testid="starter-examples" onClick={addExamples}>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            data-testid="starter-examples"
+            title="Добавить три примера — их можно изменить или удалить"
+            onClick={addExamples}
+          >
             Добавить примеры
           </button>
         </div>
@@ -141,11 +153,23 @@ function Starters({
       <div className="starters-head">
         <h2 className="starters-title">Начать с промта</h2>
         <div className="starters-actions">
-          <button type="button" className="btn btn-sm btn-ghost" data-testid="starter-new" onClick={() => actions.manage('new')}>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            data-testid="starter-new"
+            title="Создать стартовый промт для этого проекта"
+            onClick={() => actions.manage('new')}
+          >
             <Plus size={13} aria-hidden="true" />
             Новый стартовый промт
           </button>
-          <button type="button" className="btn btn-sm btn-ghost" data-testid="starter-manage" onClick={() => actions.manage('list')}>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            data-testid="starter-manage"
+            title="Открыть список стартовых промтов"
+            onClick={() => actions.manage('list')}
+          >
             Настроить
           </button>
         </div>
@@ -195,7 +219,13 @@ function Starters({
         })}
       </ul>
       {more > 0 && (
-        <button type="button" className="btn btn-sm btn-ghost starters-more" data-testid="starter-more" onClick={() => actions.manage('list')}>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost starters-more"
+          data-testid="starter-more"
+          title="Все стартовые промты"
+          onClick={() => actions.manage('list')}
+        >
           Ещё…
         </button>
       )}

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { launchQclod, SIDEBAR_PAST } from './helpers/launch'
 import { shot } from './helpers/shot'
 import { onlyOn } from './helpers/platform'
+import { tokenRgb } from './helpers/tokens'
 
 /**
  * Loading, empty and error states of every screen that waits on the main
@@ -236,7 +237,7 @@ test('настройки: сохранение упало — «Не сохра�
     const failed = win.locator('[data-testid="settings-save-failed"]')
     await expect(failed).toHaveText('Не сохранилось: диск полон')
     // The reason reads in text colour (--text); red stays on the icon.
-    await expect(failed).toHaveCSS('color', 'rgb(236, 236, 241)')
+    await expect(failed).toHaveCSS('color', tokenRgb('--text'))
     await expect(win.locator('[data-testid="settings-saved"]')).toHaveCount(0)
     await shot(win, '09-settings-save-failed')
   } finally {

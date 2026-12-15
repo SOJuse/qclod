@@ -68,6 +68,14 @@ export function installIpcWire(deps: IpcWireDeps): { last: () => string } {
   const handle = deps.ipcMain.handle.bind(deps.ipcMain)
   deps.ipcMain.handle = (channel, listener) =>
     handle(channel, (async (...args: unknown[]) => {
+      // The handler runs as a microtask, not in the stack Electron calls it from.
+      // In that stack every `webContents.send` runs the waiting microtasks after
+      // it has copied its payload and before it sends it: a handler that starts
+      // async work and then tells the window something (the chat's new title after
+      // the message went to the agent) had that message arrive after everything
+      // the work said meanwhile — a stale tab state on top of the fresh one.
+      // Microtasks do not nest, so inside one the sends go out in the order made.
+      await null
       const result = await (listener as (...a: unknown[]) => unknown)(...args)
       mark('handle', channel)
       return wireFor(channel, result, deps.log, told)

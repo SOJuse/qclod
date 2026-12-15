@@ -1,7 +1,7 @@
 // 1.0.1: vpn — «VPN» in the settings: the link (kept sealed in main), auto-connect, the sites, the state.
 // 1.0.3: the mode, «Проверить», a link from the clipboard, the sites one per row, the journal.
 import { X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { MAX_USER_PORT, MIN_USER_PORT, parsePortText, parseSites, type VpnCheck, type VpnView } from '../../../shared/vpn'
 import { ipcReason, retryText, useSecondsUntil, useVpn, vpnActions, VPN_STATUS_TEXT } from '../../vpn/useVpn'
 import { sitesLine, VpnModeSwitch } from '../../vpn/VpnModeSwitch'
@@ -18,6 +18,7 @@ function PortGroup({ vpn }: { vpn: VpnView }): JSX.Element {
   const [custom, setCustom] = useState(vpn.fixedPort !== null)
   const [text, setText] = useState(vpn.fixedPort === null ? '' : String(vpn.fixedPort))
   const [error, setError] = useState<string | null>(null)
+  const field = useRef<HTMLInputElement | null>(null)
 
   // The setting as main has it (another window, a refused value).
   useEffect(() => {
@@ -30,6 +31,9 @@ function PortGroup({ vpn }: { vpn: VpnView }): JSX.Element {
     vpnActions.setOptions({ fixedPort }).catch((e) => setError(ipcReason(e)))
   }
   const apply = (): void => {
+    // «Применить» goes disabled once the port is taken: a disabled button that
+    // holds the focus swallows the keys, Esc for the sheet included.
+    field.current?.focus()
     const port = parsePortText(text)
     if (port === null) {
       setError(`Порт — целое число от ${MIN_USER_PORT} до ${MAX_USER_PORT}`)
@@ -48,6 +52,7 @@ function PortGroup({ vpn }: { vpn: VpnView }): JSX.Element {
           type="button"
           className={`vpn-mode-item${custom ? '' : ' is-on'}`}
           data-testid="vpn-port-auto"
+          title="Запомненный порт, а если он занят — следующий свободный"
           aria-pressed={!custom}
           onClick={() => {
             setCustom(false)
@@ -61,6 +66,7 @@ function PortGroup({ vpn }: { vpn: VpnView }): JSX.Element {
           type="button"
           className={`vpn-mode-item${custom ? ' is-on' : ''}`}
           data-testid="vpn-port-custom"
+          title="Ровно тот порт, что указан"
           aria-pressed={custom}
           onClick={() => {
             setCustom(true)
@@ -73,6 +79,7 @@ function PortGroup({ vpn }: { vpn: VpnView }): JSX.Element {
       {custom && (
         <div className="vpn-port-row">
           <input
+            ref={field}
             type="text"
             inputMode="numeric"
             className="field"
@@ -95,6 +102,7 @@ function PortGroup({ vpn }: { vpn: VpnView }): JSX.Element {
             type="button"
             className="btn btn-ghost btn-sm"
             data-testid="vpn-port-apply"
+            title="Применить порт"
             disabled={text.trim() === '' || text.trim() === String(vpn.fixedPort ?? '')}
             onClick={apply}
           >

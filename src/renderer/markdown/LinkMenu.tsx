@@ -105,6 +105,7 @@ export function LinkMenu({
           tabIndex={i === active ? 0 : -1}
           className={`path-menu-item ring-on-parent${i === active ? ' is-active' : ''}`}
           data-testid={`link-menu-${item.id}`}
+          title={item.label}
           onMouseEnter={() => setActive(i)}
           onClick={(e) => {
             e.stopPropagation()

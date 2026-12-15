@@ -119,14 +119,35 @@ export function Ribbon({
     setFollowing(on)
   }, [])
 
+  /**
+   * The drawn rows' heights, read now. The window below is cut by the scroll
+   * position and the heights together: a position moved while a row's new
+   * height is still on its way from the observer (a card just opened, the view
+   * following its foot) would count that row as far above the view and drop it
+   * from the DOM — its state with it, the card shut again.
+   */
+  const measureDrawn = useCallback((el: HTMLDivElement): void => {
+    let changed = false
+    for (const row of el.querySelectorAll<HTMLElement>(':scope > [data-row]')) {
+      const id = row.dataset['row']!
+      const height = row.getBoundingClientRect().height
+      const known = heights.current.get(id)
+      if (known !== undefined && Math.abs(known - height) < 1) continue
+      heights.current.set(id, height)
+      changed = true
+    }
+    if (changed) forceRender((n) => n + 1)
+  }, [])
+
   /** The view put at `top` by Qclod: remembered, so its scroll event is not read as the person's. */
   const place = useCallback((el: HTMLDivElement, top: number): void => {
+    measureDrawn(el)
     const before = el.scrollTop
     el.scrollTop = top
     if (el.scrollTop !== before) ours.current = el.scrollTop
     lastTop.current = el.scrollTop
     setScrollTop(el.scrollTop)
-  }, [])
+  }, [measureDrawn])
 
   /** The first row whose foot is below the top of the view, and where it starts. */
   const takeAnchor = useCallback((el: HTMLDivElement): void => {
@@ -155,9 +176,10 @@ export function Ribbon({
       else if (top > lastTop.current && gap < 40) setFollow(true)
     }
     lastTop.current = top
+    measureDrawn(el)
     setScrollTop(top)
     if (!follow.current) takeAnchor(el)
-  }, [setFollow, takeAnchor])
+  }, [measureDrawn, setFollow, takeAnchor])
 
   /** The person's own move up, seen before the scroll it makes. */
   const onWheel = useCallback(

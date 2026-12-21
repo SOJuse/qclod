@@ -4,7 +4,7 @@
 детерминирован, не требует аккаунта и не тратит токены.
 
 **Формы сообщений не выдуманы.** Каждая снята с живой сессии и записана в
-`docs/superpowers/notes/2026-11-07-sdk-probe-results.md`. Фикстура, которая
+`docs/notes/sdk-probe-results.md`. Фикстура, которая
 врёт о форме данных, хуже отсутствующей: тесты будут зелёными, а приложение
 сломается на настоящем SDK.
 
@@ -189,9 +189,8 @@ Qclod считает ставки (`costRates`) и «≈ $» сабагенто�
 ходами (настоящий CLI может вставлять их и посреди хода). Выключение отвечает `null` и выдаёт
 `{type:'system', subtype:'worker_shutting_down', reason:'remote_control_disabled'}`.
 Ход с телефона — `user`-сообщение той же формы, что эхо, шаги
-(`steps ?? nextTurn`) и `result`; в `sent` он не попадает. Формы взяты из
-раздела «Сверка с SDK и CLI» плана
-`docs/superpowers/plans/2026-11-10-qclod-v3-stage5-remote.md`.
+(`steps ?? nextTurn`) и `result`; в `sent` он не попадает. Формы сверены
+с живыми SDK и CLI.
 
 ## Медленный и падающий IPC (не фейк, а шов в main)
 
@@ -235,8 +234,8 @@ Qclod считает ставки (`costRates`) и «≈ $» сабагенто�
 `fakeOneShot(script)` стоит вместо `query()` SDK в одноразовой форме
 («Собрать мои шаблоны»): `({ prompt, options })` отдаёт кадры одного ответа —
 `system/init` без инструментов, `assistant` с текстом, `result/success` с
-`result` и `total_cost_usd`, как у живого CLI 2.1.317 по пробе
-`.superpowers/research/07-oneshot-probe.md`. Без `text` ответ — JSON-массив из
+`result` и `total_cost_usd`, как у живого CLI 2.1.317 по живой
+пробе. Без `text` ответ — JSON-массив из
 двух шаблонов. `delayMs` — пауза перед ответом, `abortController` из `options`
 её прерывает (итератор бросает, как SDK). `fail`: `notLoggedIn` — «Not logged
 in · Please run /login» с `error: 'authentication_failed'`, ошибочный `result`

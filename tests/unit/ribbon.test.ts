@@ -12,7 +12,7 @@ import type { RibbonItem } from '../../src/shared/types'
 type SubagentCard = Extract<RibbonItem, { kind: 'subagent' }>
 
 // Message shapes below are the SDK's own, taken from node_modules/.../sdk.d.ts
-// and from the live probe (docs/superpowers/notes/2026-11-07-sdk-probe-results.md).
+// and from the live probe (docs/notes/sdk-probe-results.md).
 // A fixture that lies is worse than no fixture.
 
 let seq = 0

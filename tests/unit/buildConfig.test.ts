@@ -95,7 +95,7 @@ describe('документы', () => {
     expect(en).not.toMatch(/@[a-z0-9-]+\.[a-z]{2,}/i)
   })
   test('чек-лист описывает вход через claude auth login', () => {
-    const list = readFileSync(resolve(root, 'docs/superpowers/checklists/release-smoke.md'), 'utf8')
+    const list = readFileSync(resolve(root, 'docs/release-smoke.md'), 'utf8')
     expect(list).toContain('claude auth login')
     expect(list).not.toContain('Открыть терминал')
   })

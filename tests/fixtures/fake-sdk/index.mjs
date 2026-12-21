@@ -5,7 +5,7 @@
  * the suite is deterministic, needs no account and spends no tokens. It speaks
  * the parts of the real message stream Qclod depends on, and every shape here
  * was copied from a live session — see
- * `docs/superpowers/notes/2026-11-07-sdk-probe-results.md`. Shapes are not
+ * `docs/notes/sdk-probe-results.md`. Shapes are not
  * invented: a fixture that lies is worse than no fixture.
  *
  * Written as .mjs so the same file serves both the unit tests and the packaged
@@ -1880,7 +1880,7 @@ export function createFakeSdk(script = {}) {
 }
 
 // ---- A one-off query («Собрать мои шаблоны», этап 7) --------------------
-// The frames of a live one-shot on CLI 2.1.317 (.superpowers/research/07-oneshot-probe.md):
+// The frames of a live one-shot on CLI 2.1.317 (live probe):
 // system/init with no tools, one assistant text, result/success with result
 // and total_cost_usd. Not logged in: an assistant «Not logged in · Please run
 // /login» with error authentication_failed, an errored result, then the

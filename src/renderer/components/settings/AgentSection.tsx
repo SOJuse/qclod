@@ -42,6 +42,11 @@ export function AgentSection({ settings, patch, models, focusField }: SettingsSe
             ))}
           </select>
         </Field>
+        <p className="settings-hint" data-testid="models-hint">
+          Список моделей даёт установленный Claude Code. Вышла новая, а её тут нет — обновите его:{' '}
+          <code>claude update</code>. До обновления модель можно выбрать по имени в чате:{' '}
+          <code>/model claude-opus-5-6</code>.
+        </p>
         <Field label="Усилие по умолчанию">
           <select
             className="field"

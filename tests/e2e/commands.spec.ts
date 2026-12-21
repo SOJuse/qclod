@@ -197,6 +197,34 @@ test('/model — второй шаг со списком моделей', async 
   }
 })
 
+test('/model с именем новой модели, которой нет в списке, выбирает её', async () => {
+  const { app, profile } = await launch({ steps: [], init: { commands: COMMANDS } })
+  try {
+    const win = await app.firstWindow()
+    const input = await ready(win)
+    const picker = win.locator('[data-testid="status-model"]')
+    await expect(picker).toHaveAttribute('data-value', 'claude-opus-5')
+
+    await input.pressSequentially('/model')
+    await input.press('Enter')
+    await expect(win.locator('[data-testid="slash-menu"]')).toBeVisible()
+    await input.pressSequentially('claude-opus-5-6')
+
+    const items = win.locator('[data-testid="slash-item"]')
+    await expect(items).toHaveCount(1)
+    await expect(items.first()).toContainText('claude-opus-5-6')
+    await expect(items.first()).toContainText('в списке Claude Code её нет')
+    await input.press('Enter')
+
+    // The session runs on it, and the picker shows it though the list does not have it.
+    await expect(picker).toHaveAttribute('data-value', 'claude-opus-5-6')
+    await expect(input).toHaveValue('')
+    await expect(win.locator('[data-testid="ribbon-user"]')).toHaveCount(0)
+  } finally {
+    await close(app, profile)
+  }
+})
+
 test('/effort — второй шаг с уровнями выбранной модели', async () => {
   const { app, profile } = await launch({ steps: [] })
   try {

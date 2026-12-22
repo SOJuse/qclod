@@ -92,9 +92,11 @@ test('SendUserFile: галерея из двух миниатюр и карто�
   await expect(file).toContainText('отчёт.md')
   await expect(file.locator('[data-testid="attach-view"]')).toBeVisible()
   // The thumbnail is made by main: a real picture, no more than 512 px.
-  const side = await thumbs.first().evaluate((img: HTMLImageElement) => Math.max(img.naturalWidth, img.naturalHeight))
-  expect(side).toBeGreaterThan(0)
-  expect(side).toBeLessThanOrEqual(512)
+  // The <img> is in the DOM before its bytes are decoded: the size is read once it has one.
+  const sideOf = (): Promise<number> =>
+    thumbs.first().evaluate((img: HTMLImageElement) => Math.max(img.naturalWidth, img.naturalHeight))
+  await expect.poll(sideOf, { message: 'миниатюра загрузилась', timeout: 10000 }).toBeGreaterThan(0)
+  expect(await sideOf()).toBeLessThanOrEqual(512)
   await shot(win, 'ribbon-gallery')
 
   await win.locator('[data-testid="attach-thumb"]').first().click()

@@ -64,6 +64,23 @@ function fraction(value: number): number {
 }
 
 /**
+ * Whether the model runs with the 1M window: every model of generation 5 and
+ * later (Opus, Sonnet, Haiku, Fable, Mythos — 5, 5.5, 5.6, 5.1, 5.2, …) and,
+ * of generation 4, Opus and Sonnet from 4.6 on. Haiku 4.5 and everything older
+ * have 200K. Read from the id, so the next release needs no change here.
+ */
+export function hasMillionWindow(model: string): boolean {
+  // The minor is one or two digits: a date suffix (-20251001) is not one.
+  const m = /(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2})(?!\d))?/i.exec(model)
+  if (!m) return false
+  const family = m[1]!.toLowerCase()
+  const major = Number(m[2])
+  const minor = m[3] === undefined ? 0 : Number(m[3])
+  if (major >= 5) return true
+  return major === 4 && minor >= 6 && (family === 'opus' || family === 'sonnet')
+}
+
+/**
  * The window a past conversation's model most likely had. The record names
  * the model but not its window, and assuming 200K for every one of them made
  * an Opus conversation at 380K read «190%». A count past 200K proves the
@@ -71,9 +88,7 @@ function fraction(value: number): number {
  */
 export function estimatedWindow(model: string, used: number): number {
   if (model.includes('[1m]') || used > 200_000) return 1_000_000
-  // Opus 5 runs with the 1M window (the CLI reports maxTokens 1000000 for it).
-  if (/opus-[5-9]/i.test(model)) return 1_000_000
-  return 200_000
+  return hasMillionWindow(model) ? 1_000_000 : 200_000
 }
 
 export const EMPTY_PANEL: PanelData = {

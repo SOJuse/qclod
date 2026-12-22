@@ -185,6 +185,14 @@ describe('контекст и лимиты', () => {
     expect(estimatedWindow('claude-sonnet-4-5', 380_000)).toBe(1_000_000)
     expect(estimatedWindow('claude-opus-5-5', 30_000)).toBe(1_000_000)
     expect(estimatedWindow('claude-sonnet-4-5', 30_000)).toBe(200_000)
+    // Декабрь 2026: Opus 5.6, Sonnet 5.6, Fable 5.2 — окно 1M у всего пятого поколения и у 4.6+.
+    for (const model of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2', 'claude-mythos-5-2', 'claude-sonnet-5-5',
+      'claude-sonnet-5', 'claude-haiku-5-5', 'claude-fable-5-1', 'claude-opus-4-8', 'claude-opus-4-6', 'claude-sonnet-4-6']) {
+      expect(estimatedWindow(model, 30_000), model).toBe(1_000_000)
+    }
+    for (const model of ['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'claude-opus-4-5', 'claude-opus-4-1', 'claude-sonnet-4-5-20250929', 'что-то-своё']) {
+      expect(estimatedWindow(model, 30_000), model).toBe(200_000)
+    }
     const collector = new PanelCollector()
     collector.seedFromTranscript([
       {

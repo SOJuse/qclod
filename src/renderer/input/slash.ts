@@ -84,15 +84,29 @@ function matches(needle: string, ...texts: string[]): boolean {
   return n === '' || texts.some((text) => text.toLowerCase().includes(n))
 }
 
-/** The second step of /model: the models this session offers. */
+/** A model's own id typed whole: `claude-opus-5-6`, `claude-sonnet-5-6[1m]`. */
+const MODEL_ID = /^claude-[a-z0-9][a-z0-9.-]{2,60}(\[1m\])?$/i
+
+export const MODEL_BY_ID_NOTE = 'по имени: в списке Claude Code её нет'
+
+/**
+ * The second step of /model: the models this session offers. The list is the
+ * installed Claude Code's, so a model newer than it is not there — typed by
+ * its id, it is offered all the same, and Claude Code says if it cannot run it.
+ */
 export function modelItems(models: ModelOption[], query: string): InlineMenuItem[] {
-  return models
+  const items: InlineMenuItem[] = models
     .filter((model) => matches(query, model.displayName, model.value))
     .map((model) => ({
       id: model.value,
       primary: model.displayName,
       ...(model.description ? { secondary: model.description } : {})
     }))
+  const id = query.trim()
+  if (MODEL_ID.test(id) && !models.some((model) => model.value.toLowerCase() === id.toLowerCase())) {
+    items.push({ id, primary: id, secondary: MODEL_BY_ID_NOTE })
+  }
+  return items
 }
 
 /** The second step of /effort: the levels the chosen model supports. */

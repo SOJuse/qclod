@@ -263,7 +263,7 @@ describe('PanelCollector: до первого сообщения', () => {
     const fromInit = new PanelCollector()
     fromInit.apply(init({ model: 'claude-opus-5' }))
     expect(fromInit.seedFromTranscript(history)).toEqual({
-      context: { used: 2, max: 200_000, percent: 0, categories: [], estimated: true }
+      context: { used: 2, max: 1_000_000, percent: 0, categories: [], estimated: true }
     })
     expect(fromInit.data.model).toBe('claude-opus-5')
 

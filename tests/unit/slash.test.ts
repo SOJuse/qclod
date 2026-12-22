@@ -116,6 +116,18 @@ describe('строки списка', () => {
     expect(modelItems(MODELS, 'son').map((i) => i.id)).toEqual(['claude-sonnet-5'])
   })
 
+  test('/model с именем модели, которой нет в списке Claude Code, предлагает её по имени', () => {
+    expect(modelItems(MODELS, 'claude-opus-5-6')).toEqual([
+      { id: 'claude-opus-5-6', primary: 'claude-opus-5-6', secondary: 'по имени: в списке Claude Code её нет' }
+    ])
+    expect(modelItems(MODELS, ' claude-fable-5-2[1m] ').map((i) => i.id)).toEqual(['claude-fable-5-2[1m]'])
+    // Уже в списке — второй строки нет; недописанное имя и посторонний текст моделью не считаются.
+    expect(modelItems(MODELS, 'claude-opus-5').map((i) => i.id)).toEqual(['claude-opus-5'])
+    expect(modelItems(MODELS, 'claude-').map((i) => i.id)).toEqual(['claude-opus-5', 'claude-sonnet-5'])
+    expect(modelItems(MODELS, 'opus 5.6')).toEqual([])
+    expect(modelItems(MODELS, 'claude-opus-5-6; rm -rf')).toEqual([])
+  })
+
   test('второй шаг до запуска сессии — одна недоступная строка, а не тупик', () => {
     for (const kind of ['model', 'effort'] as const) {
       const items = stepItems({ kind }, { models: MODELS, model: null, effort: null, started: false }, '')
